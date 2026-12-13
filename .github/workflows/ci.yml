@@ -49,3 +49,19 @@ jobs:
           files: coverage/lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+
+  # The Supabase Edge Function (TypeScript, Deno).
+  edge-function:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: denoland/setup-deno@v2.0.5
+        with:
+          deno-version: v2.x
+
+      - name: Lint
+        run: deno lint supabase/functions
+
+      - name: Type check
+        run: deno check supabase/functions/analyze-job/index.ts

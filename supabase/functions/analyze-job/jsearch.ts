@@ -1,0 +1,108 @@
+// Job search with JSearch (RapidAPI).
+
+// v5 of the API: "/search" was replaced by "/search-v2".
+export const JSEARCH_URL = "https://jsearch.p.rapidapi.com/search-v2";
+export const JSEARCH_TIMEOUT_MS = 30_000;
+
+// Place typed in the app → JSearch country code (it searches one country at a time).
+export const COUNTRY_CODES: Record<string, string> = {
+  tunisia: "tn", germany: "de", france: "fr", netherlands: "nl", belgium: "be",
+  spain: "es", portugal: "pt", italy: "it", ireland: "ie", poland: "pl",
+  austria: "at", switzerland: "ch", sweden: "se", denmark: "dk", norway: "no",
+  finland: "fi", luxembourg: "lu", "united kingdom": "gb", uk: "gb",
+  qatar: "qa", "united arab emirates": "ae", uae: "ae", dubai: "ae",
+  "saudi arabia": "sa", kuwait: "kw", bahrain: "bh", oman: "om",
+};
+
+export type FoundJob = {
+  title: string;
+  company: string;
+  location: string;
+  url: string;
+  posted: string;
+  summary: string; // the full ad text, used by "Evaluate"
+  why: string;
+};
+
+/** One JSearch query → simplified jobs. Rejects with the HTTP status. */
+export type SearchJobs = (query: string, country?: string) => Promise<FoundJob[]>;
+
+export type JSearchSettings = {
+  /** Read on every call, so a changed secret is used at once. */
+  apiKey: () => string;
+  /** Replaced in tests. */
+  fetch?: typeof fetch;
+};
+
+function field(value: unknown, key: string): unknown {
+  return value && typeof value === "object"
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/**
+ * The list of jobs in a JSearch answer. v5 puts it inside data (next to
+ * data.cursor); older versions used data itself. Field names checked loosely
+ * on purpose.
+ */
+export function jobList(body: unknown): Record<string, unknown>[] {
+  const data = field(body, "data");
+  return ([data, field(data, "jobs"), field(data, "data"), field(body, "jobs")]
+    .find(Array.isArray) ?? []) as Record<string, unknown>[];
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+export function toFoundJob(j: Record<string, unknown>): FoundJob {
+  const place = str(j.job_location) ||
+    [j.job_city, j.job_country].map(str).filter(Boolean).join(", ");
+  const date = str(j.job_posted_at_datetime_utc).slice(0, 10);
+  return {
+    title: str(j.job_title),
+    company: str(j.employer_name),
+    location: [j.job_is_remote ? "Remote" : "", place]
+      .filter(Boolean).join(" · "),
+    url: str(j.job_apply_link) || str(j.job_google_link),
+    posted: str(j.job_posted_human_readable) || date,
+    summary: str(j.job_description).slice(0, 8000),
+    why: "",
+  };
+}
+
+export function jsearchClient(settings: JSearchSettings): SearchJobs {
+  const doFetch = settings.fetch ?? fetch;
+  return async (query, country) => {
+    const params = new URLSearchParams({
+      query,
+      num_pages: "1",
+      date_posted: "month",
+    });
+    if (country) params.set("country", country);
+    const res = await doFetch(`${JSEARCH_URL}?${params}`, {
+      headers: {
+        "X-RapidAPI-Key": settings.apiKey(),
+        "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
+      },
+      signal: AbortSignal.timeout(JSEARCH_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.error("JSearch error", query, res.status, await res.text());
+      throw res.status;
+    }
+    const body = await res.json();
+    const list = jobList(body);
+    if (list.length === 0) {
+      console.log("JSearch: no jobs", query, JSON.stringify(body).slice(0, 500));
+    }
+    return list.map(toFoundJob).filter((j) => j.title && j.company);
+  };
+}
+
+/** Same ad from two searches → keep one. At most 30. */
+export function uniqueJobs(found: FoundJob[]): FoundJob[] {
+  const seen = new Set<string>();
+  return found.filter((j) => {
+    const key = `${j.title}|${j.company}`.toLowerCase();
+    return !seen.has(key) && seen.add(key);
+  }).slice(0, 30);
+}
