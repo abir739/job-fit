@@ -26,8 +26,26 @@ jobs:
       - run: flutter pub get
 
       - name: Check formatting
-        run: dart format --output=none --set-exit-if-changed lib test
+        run: dart format --output=none --set-exit-if-changed lib test tool
 
       - run: flutter analyze
 
-      - run: flutter test
+      - run: flutter test --coverage
+
+      # Fails under 85 % line coverage (89.7 % when the gate was added), or when
+      # a lib/ file is not loaded by any test. Table → job summary.
+      - name: Coverage gate
+        run: dart run tool/coverage_gate.dart --min 85
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage/lcov.info
+
+      # For the README badge. Never fails the build: the gate above is the check.
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          files: coverage/lcov.info
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
