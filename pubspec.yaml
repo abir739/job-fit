@@ -1,5 +1,5 @@
 name: job_fit
-description: "A new Flutter project."
+description: "Compares a job ad with my CV: match score, APPLY / CAUTION / SKIP verdict, skill gaps and a cover letter."
 publish_to: 'none'
 version: 0.1.0+1
 
