@@ -114,7 +114,7 @@ export function geminiClient(settings: GeminiSettings): AskGemini {
       const finish = (value: string | Response) => {
         if (finished) return;
         finished = true;
-        timers.forEach(clearTimeout);
+        timers.forEach((t) => clearTimeout(t));
         cancel.abort(); // stop the slower calls
         resolve(value);
       };
