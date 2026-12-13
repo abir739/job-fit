@@ -104,7 +104,8 @@ export function geminiClient(settings: GeminiSettings): AskGemini {
 
     return new Promise((resolve) => {
       const cancel = new AbortController();
-      const timers: number[] = [];
+      // Not number[]: with supabase-js imported, setTimeout has Node's types.
+      const timers: ReturnType<typeof setTimeout>[] = [];
       let next = 0;
       let running = 0;
       let finished = false;
