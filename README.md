@@ -63,13 +63,7 @@ Every pull request runs the checks below on GitHub Actions. A push to `main` run
 - `dart format`, `flutter analyze`, `deno lint` and `deno check` must be clean.
 - Dart line coverage must stay at or above **85 %** (`tool/coverage_gate.dart`), and every file in `lib/` must be loaded by a test, so a new untested file cannot slip through. The per-file table goes to the run summary.
 - Edge Function line coverage has its own minimum, checked from `deno coverage`.
-- Golden images are made and compared on Linux only (text renders a little differently on Windows and macOS). A failing comparison uploads the expected, actual and diff images. New reference images come from the manual **Update goldens** workflow.
-
-<p align="center">
-  <img src="test/golden/goldens/result_view_apply.png" width="30%" alt="Golden image: result screen">
-  <img src="test/golden/goldens/home_page_history.png" width="30%" alt="Golden image: home page with history">
-  <br><sub>The two golden reference images, as compared in CI.</sub>
-</p>
+- Golden images are made and compared on Linux only (text renders a little differently on Windows and macOS). A failing comparison uploads the expected, actual and diff images. New reference images come from the manual **Update goldens** workflow. The reference images are in [`test/golden/goldens/`](test/golden/goldens/).
 
 **Run the tests locally**
 
