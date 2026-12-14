@@ -35,14 +35,8 @@ function fakeFetch(replies: Record<string, Reply>) {
     });
     const reply = replies[model] ?? { status: 404 };
     return new Promise((resolve, reject) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(new DOMException("Aborted", "AbortError"));
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-      if (reply.never) return;
-      timer = setTimeout(() => {
+      // A model that never answers has no timer: only an abort ends the call.
+      const timer = reply.never ? undefined : setTimeout(() => {
         signal.removeEventListener("abort", onAbort);
         resolve(
           reply.status
@@ -50,6 +44,11 @@ function fakeFetch(replies: Record<string, Reply>) {
             : geminiAnswer(reply.text ?? ""),
         );
       }, reply.delayMs ?? 0);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new DOMException("Aborted", "AbortError"));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
     });
   };
   return { fetch: fetchFn as typeof fetch, calls };
