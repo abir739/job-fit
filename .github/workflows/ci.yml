@@ -111,6 +111,8 @@ jobs:
 
       # Coverage of the modules the tests load (index.ts only wires them up).
       - name: Coverage report
+        env:
+          NO_COLOR: "1"
         run: |
           deno coverage coverage/deno --exclude='(_test|test_helpers)\.ts$' | tee deno-coverage.txt
           {
@@ -120,3 +122,15 @@ jobs:
             cat deno-coverage.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Fails under the minimum line coverage ("All files" row, last column).
+      - name: Coverage gate
+        env:
+          MIN: "80"
+        run: |
+          total=$(grep 'All files' deno-coverage.txt | grep -oE '[0-9]+(\.[0-9]+)?' | tail -1)
+          echo "::notice title=Edge Function coverage::${total:-?} % of lines (minimum ${MIN} %)"
+          if ! awk -v t="${total:-0}" -v m="$MIN" 'BEGIN { exit !(t + 0 >= m + 0) }'; then
+            echo "::error::Edge Function line coverage ${total:-?} % is below ${MIN} %"
+            exit 1
+          fi
