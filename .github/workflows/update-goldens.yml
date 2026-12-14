@@ -26,6 +26,9 @@ jobs:
 
       - run: flutter pub get
 
+      # Roboto and Material icons for the golden tests (not fetched by pub get).
+      - run: flutter precache --universal
+
       - run: flutter test --tags golden --update-goldens
 
       - uses: actions/upload-artifact@v7

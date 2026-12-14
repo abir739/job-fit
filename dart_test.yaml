@@ -1,0 +1,6 @@
+tags:
+  # Screenshot comparisons. Reference images are made on Linux CI with the
+  # "Update goldens" workflow (text renders differently on Windows and macOS),
+  # so run the tests elsewhere with:
+  #   flutter test --exclude-tags golden
+  golden:

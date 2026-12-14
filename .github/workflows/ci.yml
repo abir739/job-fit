@@ -25,12 +25,25 @@ jobs:
 
       - run: flutter pub get
 
+      # Roboto and Material icons for the golden tests (not fetched by pub get).
+      - run: flutter precache --universal
+
       - name: Check formatting
         run: dart format --output=none --set-exit-if-changed lib test tool integration_test test_driver
 
       - run: flutter analyze
 
+      # Includes the golden (screenshot) tests: compared on Linux only.
       - run: flutter test --coverage
+
+      # Golden test failed → the expected, actual and diff images.
+      - name: Upload golden diffs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: golden-failures
+          path: test/golden/failures/
+          if-no-files-found: ignore
 
       # Fails under 85 % line coverage (89.7 % when the gate was added), or when
       # a lib/ file is not loaded by any test. Table → job summary.
