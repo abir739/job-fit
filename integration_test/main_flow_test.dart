@@ -64,6 +64,36 @@ class _FakeServer {
   );
 }
 
+/// Pumps until [done] is true. In a real browser the fake server answers
+/// on later event-loop turns, so pumpAndSettle alone can return too early.
+/// On timeout, fails with what the server got and what is on screen.
+Future<void> _waitUntil(
+  WidgetTester tester,
+  _FakeServer server,
+  String what,
+  bool Function() done,
+) async {
+  final end = DateTime.now().add(const Duration(seconds: 15));
+  while (!done()) {
+    if (DateTime.now().isAfter(end)) {
+      final requests = [
+        for (final r in server.requests)
+          '${r.method} (key ${r.headers['x-owner-key'] == _passphrase ? 'right' : 'wrong: "${r.headers['x-owner-key']}"'})',
+      ];
+      final texts = [
+        for (final e in find.byType(Text).evaluate()) ?(e.widget as Text).data,
+      ];
+      fail(
+        'Timed out waiting for: $what\n'
+        'Requests: $requests\n'
+        'On screen: $texts',
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await tester.pumpAndSettle();
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -90,14 +120,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('passphrase')), 'wrong guess!');
     await tester.tap(find.text('Log in'));
-    await tester.pumpAndSettle();
-    expect(find.text('Wrong passphrase.'), findsOneWidget);
+    await _waitUntil(
+      tester,
+      server,
+      'the wrong passphrase to be refused',
+      () => find.text('Wrong passphrase.').evaluate().isNotEmpty,
+    );
 
     // The right one switches to owner mode.
     await tester.enterText(find.byKey(const Key('passphrase')), _passphrase);
     await tester.tap(find.text('Log in'));
-    await tester.pumpAndSettle();
-    expect(find.text('Owner mode: real AI and your history'), findsOneWidget);
+    await _waitUntil(
+      tester,
+      server,
+      'owner mode',
+      () => find
+          .text('Owner mode: real AI and your history')
+          .evaluate()
+          .isNotEmpty,
+    );
 
     // Paste a job and evaluate it.
     await tester.enterText(
@@ -105,7 +146,14 @@ void main() {
       'Senior Flutter Engineer at Northwind…',
     );
     await tester.tap(find.text('Evaluate'));
-    await tester.pumpAndSettle();
+    await _waitUntil(
+      tester,
+      server,
+      'the evaluation to finish',
+      () =>
+          server.requests.any((r) => r.method == 'POST') &&
+          find.textContaining('Comparing the job').evaluate().isEmpty,
+    );
 
     // The job text went to the server, with the passphrase header.
     final post = server.requests.whereType<http.Request>().lastWhere(
