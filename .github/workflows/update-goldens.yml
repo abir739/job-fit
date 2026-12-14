@@ -1,0 +1,51 @@
+# Makes new reference images for the golden tests and commits them to the
+# branch it runs on. They are made on Linux because CI compares on Linux
+# (text renders slightly differently on Windows and macOS).
+# Actions → Update goldens → Run workflow → pick the branch.
+name: Update goldens
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    # Never on main: new images go through a pull request like any change.
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.1
+          cache: true
+
+      - run: flutter pub get
+
+      # Roboto and Material icons for the golden tests (not fetched by pub get).
+      - run: flutter precache --universal
+
+      - run: flutter test --tags golden --update-goldens
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: goldens
+          path: test/golden/goldens/
+
+      # A push made with GITHUB_TOKEN does not start CI: push any commit
+      # (or re-run the checks) afterwards to compare against the new images.
+      - name: Commit changed images
+        run: |
+          git add test/golden/goldens
+          if git diff --cached --quiet; then
+            echo "Images unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update golden images (made on Linux CI)"
+          git push
