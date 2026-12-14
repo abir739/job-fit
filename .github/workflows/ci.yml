@@ -26,7 +26,7 @@ jobs:
       - run: flutter pub get
 
       - name: Check formatting
-        run: dart format --output=none --set-exit-if-changed lib test tool
+        run: dart format --output=none --set-exit-if-changed lib test tool integration_test test_driver
 
       - run: flutter analyze
 
@@ -49,6 +49,32 @@ jobs:
           files: coverage/lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+
+  # The compiled web app in a real (headless) Chrome: owner login, then
+  # paste a job → score and verdict. The server is a fake inside the test,
+  # so no secrets are needed.
+  integration:
+    name: integration (web)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.1
+          cache: true
+
+      - run: flutter pub get
+
+      # Chrome and a matching chromedriver come with the ubuntu-latest image.
+      - name: Run in Chrome
+        run: |
+          "$CHROMEWEBDRIVER/chromedriver" --port=4444 &
+          flutter drive \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/main_flow_test.dart \
+            -d web-server --browser-name=chrome --headless
 
   # The Supabase Edge Function (TypeScript, Deno).
   edge-function:
