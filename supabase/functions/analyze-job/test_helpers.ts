@@ -1,0 +1,130 @@
+// Fakes shared by the *_test.ts files. Not used by the function itself.
+
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { Deps } from "./app.ts";
+import type { AskGemini } from "./gemini.ts";
+import { json } from "./http.ts";
+import type { FoundJob, SearchJobs } from "./jsearch.ts";
+
+export const PASSPHRASE = "correct horse battery staple";
+
+/** One query: the table, then every builder call (`select`, `eq`, ...). */
+export type Query = {
+  table: string;
+  calls: { method: string; args: unknown[] }[];
+};
+
+export type DbResult = { data?: unknown; error?: unknown };
+
+/** Methods called on a query, in order: ["select", "eq", "order", "limit"]. */
+export const methods = (q: Query) => q.calls.map((c) => c.method);
+
+/** Arguments of the first call to `method` in a query. */
+export const argsOf = (q: Query, method: string) =>
+  q.calls.find((c) => c.method === method)?.args;
+
+/**
+ * A Supabase client that records every query and answers each one with
+ * `answer(query)` when it is awaited.
+ */
+export function fakeDb(answer: (q: Query) => DbResult = () => ({})) {
+  const queries: Query[] = [];
+  const db = {
+    from(table: string) {
+      const query: Query = { table, calls: [] };
+      queries.push(query);
+      const chain: object = new Proxy({}, {
+        get(_target, prop) {
+          if (prop === "then") {
+            return (
+              resolve: (value: unknown) => void,
+              reject: (reason: unknown) => void,
+            ) =>
+              Promise.resolve({ data: null, error: null, ...answer(query) })
+                .then(resolve, reject);
+          }
+          return (...args: unknown[]) => {
+            query.calls.push({ method: String(prop), args });
+            return chain;
+          };
+        },
+      });
+      return chain;
+    },
+  };
+  return { db: db as unknown as SupabaseClient, queries };
+}
+
+/** A Gemini client that returns the queued answers in order and records the calls. */
+export function fakeGemini(answers: (string | Response)[] = []) {
+  const calls: {
+    system: string;
+    user: string;
+    config: Record<string, unknown>;
+  }[] = [];
+  const askGemini: AskGemini = (system, user, config) => {
+    calls.push({ system, user, config });
+    return Promise.resolve(
+      answers.shift() ?? json({ error: "no answer queued in test" }, 502),
+    );
+  };
+  return { askGemini, calls };
+}
+
+/** A job search that answers each query with `answer(query, country)`. */
+export function fakeSearch(
+  answer: (query: string, country?: string) => FoundJob[] | number = () => [],
+) {
+  const calls: { query: string; country?: string }[] = [];
+  const searchJobs: SearchJobs = (query, country) => {
+    calls.push({ query, country });
+    const result = answer(query, country);
+    // A number is an HTTP error status, like the real client throws.
+    return typeof result === "number"
+      ? Promise.reject(result)
+      : Promise.resolve(result);
+  };
+  return { searchJobs, calls };
+}
+
+export function job(title: string, company: string): FoundJob {
+  return {
+    title,
+    company,
+    location: "Remote",
+    url: `https://jobs.example/${encodeURIComponent(title)}`,
+    posted: "2 days ago",
+    summary: `${title} at ${company}`,
+    why: "",
+  };
+}
+
+export function deps(overrides: Partial<Deps> = {}): Deps {
+  return {
+    db: fakeDb().db,
+    askGemini: fakeGemini().askGemini,
+    searchJobs: fakeSearch().searchJobs,
+    ownerPassphrase: () => PASSPHRASE,
+    jsearchConfigured: () => true,
+    ...overrides,
+  };
+}
+
+/** A request to the function, with the owner passphrase unless `key` is given. */
+export function request(
+  method: string,
+  body?: unknown,
+  key: string | null = PASSPHRASE,
+): Request {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (key !== null) headers.set("x-owner-key", key);
+  return new Request("http://localhost/functions/v1/analyze-job", {
+    method,
+    headers,
+    body: body === undefined
+      ? undefined
+      : typeof body === "string"
+      ? body
+      : JSON.stringify(body),
+  });
+}

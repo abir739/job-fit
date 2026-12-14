@@ -65,3 +65,19 @@ jobs:
 
       - name: Type check
         run: deno check supabase/functions/analyze-job/index.ts
+
+      # No permissions needed: Gemini, JSearch and the database are fakes.
+      - name: Test
+        run: deno test --coverage=coverage/deno supabase/functions
+
+      # Coverage of the modules the tests load (index.ts only wires them up).
+      - name: Coverage report
+        run: |
+          deno coverage coverage/deno --exclude='(_test|test_helpers)\.ts$' | tee deno-coverage.txt
+          {
+            echo "## Edge Function coverage"
+            echo
+            echo '```'
+            cat deno-coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
