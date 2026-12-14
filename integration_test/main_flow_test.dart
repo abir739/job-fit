@@ -127,7 +127,14 @@ void main() {
       () => find.text('Wrong passphrase.').evaluate().isNotEmpty,
     );
 
-    // The right one switches to owner mode.
+    // Close and reopen, then the right one switches to owner mode.
+    // (A fresh field: in Chrome, typing over the old text in the same
+    // field keeps the browser's value, so the wrong key would be sent again.)
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Owner login'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wrong passphrase.'), findsNothing);
     await tester.enterText(find.byKey(const Key('passphrase')), _passphrase);
     await tester.tap(find.text('Log in'));
     await _waitUntil(
