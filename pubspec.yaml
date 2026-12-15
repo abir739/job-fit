@@ -12,6 +12,7 @@ dependencies:
   flutter_riverpod: ^3.3.2
   flutter_secure_storage: ^11.2.0
   http: ^1.6.0
+  sentry_flutter: ^9.0.0
   url_launcher: ^6.3.3
 
 dev_dependencies:
@@ -23,6 +24,18 @@ dev_dependencies:
   flutter_driver:
     sdk: flutter
   url_launcher_platform_interface: ^2.3.2
+  sentry_dart_plugin: ^3.7.0
 
 flutter:
   uses-material-design: true
+
+# sentry_dart_plugin (run by CI after a release build): uploads web source
+# maps and Android debug symbols so Sentry shows file and line. Org, project
+# and token come from CI secrets, the release name from SENTRY_RELEASE.
+sentry:
+  upload_debug_symbols: true
+  upload_source_maps: true
+  upload_sources: true
+  symbols_path: build/debug-info
+  web_build_path: build/web
+  ignore_missing: true
