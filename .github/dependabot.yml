@@ -1,0 +1,24 @@
+# Weekly update PRs: one for the GitHub Actions (SHA pins are moved to the
+# new release, the "# vX.Y.Z" comment with them), one for Dart packages.
+# CI runs on each PR; nothing is merged without it passing.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      dart-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # sentry_flutter 10 needs Dart 3.12; this project is on Flutter 3.41 (Dart 3.11).
+      - dependency-name: sentry_flutter
+        update-types: [version-update:semver-major]
