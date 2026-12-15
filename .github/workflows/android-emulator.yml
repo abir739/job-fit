@@ -6,7 +6,7 @@ name: Android emulator
 
 on:
   push:
-    branches: [main, ci/android-emulator] # TEMP: remove the branch before merging
+    branches: [main]
   schedule:
     - cron: "30 3 * * *"
   workflow_dispatch:
