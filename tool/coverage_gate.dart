@@ -13,8 +13,7 @@ import 'dart:io';
 /// Files that cannot run in the Dart VM used by `flutter test`.
 const excluded = {
   'lib/owner/browser_store_web.dart': 'web only (dart:js_interop)',
-  'lib/ui/open_url.dart': 'conditional export, no code',
-  'lib/ui/open_url_web.dart': 'web only (dart:js_interop)',
+  'lib/owner/device_store.dart': 'conditional export, no code',
 };
 
 class FileCoverage {

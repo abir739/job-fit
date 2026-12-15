@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../search/job_search.dart';
-import 'open_url.dart';
+import 'open_link.dart';
 
 /// "Find jobs": searches the web for matching ads; tap one to evaluate it.
 class JobSearchSection extends ConsumerStatefulWidget {
@@ -163,7 +163,7 @@ class _FoundJobCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               TextButton.icon(
-                onPressed: () => openUrl(_link),
+                onPressed: () => openLink(_link),
                 icon: const Icon(Icons.open_in_new, size: 18),
                 label: const Text('Open ad'),
               ),

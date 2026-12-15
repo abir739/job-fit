@@ -27,8 +27,9 @@ final serverConfiguredProvider = Provider<bool>(
 /// The plain HTTP client (replaced by a MockClient in tests).
 final httpClientProvider = Provider<http.Client>((ref) => http.Client());
 
+/// Memory only by default (tests); main() puts in this device's store.
 final passphraseStoreProvider = Provider<PassphraseStore>(
-  (ref) => browserPassphraseStore(),
+  (ref) => MemoryPassphraseStore(),
 );
 
 /// My passphrase, or null = demo mode (sample data, no server calls).
