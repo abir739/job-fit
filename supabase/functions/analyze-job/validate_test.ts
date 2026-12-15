@@ -1,7 +1,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { validateAnalysis } from "./validate.ts";
+import { type Analysis, validateAnalysis } from "./validate.ts";
 
-const good = {
+const good: Analysis = {
   title: "Flutter Developer",
   company: "Acme",
   location: "Remote",

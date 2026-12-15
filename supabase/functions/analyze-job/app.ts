@@ -164,7 +164,7 @@ async function askForAnalysis(
       },
       {
         ...ai(deps),
-        exclude: tried,
+        exclude: [...tried],
         onAnswer: (name, ms) => {
           model = name;
           ai(deps).onAnswer(name, ms);
