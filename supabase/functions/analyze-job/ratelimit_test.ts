@@ -66,11 +66,10 @@ Deno.test("limitFrom: a positive whole number, else the default", () => {
   assertEquals(DEFAULT_AI_PER_DAY, 150);
 });
 
-Deno.test("tooMany → 429 with Retry-After and CORS", async () => {
+Deno.test("tooMany → 429 with Retry-After", async () => {
   const res = tooMany("Slow down", 42);
   assertEquals(res.status, 429);
   assertEquals(res.headers.get("Retry-After"), "42");
-  assertEquals(res.headers.get("Access-Control-Allow-Origin"), "*");
   assertEquals(await res.json(), { error: "Slow down", retryAfter: 42 });
 });
 

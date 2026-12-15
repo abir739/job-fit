@@ -10,10 +10,13 @@
 // Optional AI_DAILY_LIMIT (default 150 Gemini calls a day) and
 // JSEARCH_DAILY_LIMIT (default 20 searches a day). Counts are kept in the
 // rate_limits table (supabase/migrations).
+// ALLOWED_ORIGINS: sites that may call from a browser, comma-separated
+// (e.g. https://abir739.github.io). Not set → any site, as before.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./app.ts";
+import { parseOrigins } from "./http.ts";
 import { geminiClient } from "./gemini.ts";
 import { jsearchClient } from "./jsearch.ts";
 import {
@@ -49,6 +52,7 @@ const deps = {
   ownerPassphrase: () => env("OWNER_PASSPHRASE"),
   jsearchConfigured: () => env("JSEARCH_API_KEY") !== "",
   takeToken: dbTakeToken(db),
+  allowedOrigins: () => parseOrigins(Deno.env.get("ALLOWED_ORIGINS")),
   dailyLimits: () => ({
     ai: limitFrom(Deno.env.get("AI_DAILY_LIMIT"), DEFAULT_AI_PER_DAY),
     searches: limitFrom(

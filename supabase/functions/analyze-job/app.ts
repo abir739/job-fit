@@ -10,7 +10,7 @@ import {
   loadSettings,
   savedAnswer,
 } from "./history.ts";
-import { cors, json, readJson } from "./http.ts";
+import { allowedOrigin, cors, json, readJson } from "./http.ts";
 import { errorText, jsonLog, type Log } from "./log.ts";
 import {
   COUNTRY_CODES,
@@ -44,6 +44,8 @@ export type Deps = {
   takeToken: TakeToken;
   /** Daily caps on calls to Gemini and JSearch (read on every request). */
   dailyLimits: () => { ai: number; searches: number };
+  /** Sites allowed to call from a browser (ALLOWED_ORIGINS); none = any. */
+  allowedOrigins?: () => string[];
   /** Where log lines go (console.log by default; tests capture them). */
   writeLog?: (line: string) => void;
 };
@@ -342,13 +344,30 @@ async function deleteJob(deps: Ctx, body: Body): Promise<Response> {
 //   PATCH { id, status } → update the application status of one entry.
 //   DELETE { id }    → remove one entry from the history.
 export async function handle(deps: Deps, req: Request): Promise<Response> {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const allowlist = deps.allowedOrigins?.() ?? [];
+  const origin = req.headers.get("origin");
+  const allowed = allowedOrigin(origin, allowlist);
+  const withOrigin = (res: Response) => {
+    if (allowed !== null) res.headers.set("Access-Control-Allow-Origin", allowed);
+    if (allowlist.length > 0) res.headers.append("Vary", "Origin");
+    return res;
+  };
+
+  if (req.method === "OPTIONS") {
+    return withOrigin(new Response("ok", { headers: cors }));
+  }
 
   const started = Date.now();
   const log = jsonLog({ requestId: crypto.randomUUID() }, deps.writeLog);
   const ctx: Ctx = { ...deps, log, info: { route: req.method.toLowerCase() } };
   ctx.askGemini = cappedAi(ctx);
-  const res = await route(ctx, req);
+  // A page from another site is refused before anything else, so it cannot
+  // use up the passphrase tries either. (Not a lock: only browsers send Origin.)
+  const blocked = origin !== null && allowed === null;
+  if (blocked) ctx.info.route = "origin";
+  const res = blocked
+    ? json({ error: "Origin not allowed" }, 403)
+    : await route(ctx, req);
 
   // One line per request: what was asked, how it ended, how long it took.
   const { route: name, model, aiMs } = ctx.info;
@@ -357,7 +376,7 @@ export async function handle(deps: Deps, req: Request): Promise<Response> {
     "request",
     { route: name, status: res.status, ms: Date.now() - started, model, aiMs },
   );
-  return res;
+  return withOrigin(res);
 }
 
 async function route(ctx: Ctx, req: Request): Promise<Response> {
