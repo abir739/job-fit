@@ -21,6 +21,7 @@ import {
   COUNTRY_CODES,
   type FoundJob,
   type SearchJobs,
+  takeTurns,
   uniqueJobs,
 } from "./jsearch.ts";
 import {
@@ -336,20 +337,20 @@ async function fixedSearches(
     return tooMany(`Daily job search limit reached (${max})`, seconds);
   }
 
-  const found: FoundJob[] = [];
+  const found: FoundJob[][] = []; // one list per search
   let lastError: unknown;
   for (
     const result of await Promise.allSettled(
       searches.map(([q, c]) => deps.searchJobs(q, c, deps.log)),
     )
   ) {
-    if (result.status === "fulfilled") found.push(...result.value);
+    if (result.status === "fulfilled") found.push(result.value);
     else lastError = result.reason;
   }
-  if (found.length === 0 && lastError !== undefined) {
+  if (found.flat().length === 0 && lastError !== undefined) {
     return json({ error: `Job search failed (${lastError})` }, 502);
   }
-  return { found, searches: searches.map(([q]) => q) };
+  return { found: takeTurns(found), searches: searches.map(([q]) => q) };
 }
 
 /** Statuses that mean I already applied (or the job is closed for me). */

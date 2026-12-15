@@ -113,6 +113,20 @@ export function jsearchClient(settings: JSearchSettings): SearchJobs {
   };
 }
 
+/**
+ * One list per search → one list that takes turns: 1st ad of each search,
+ * then 2nd of each… So the cap in uniqueJobs does not drop the last searches
+ * (e.g. the 4th country of "qatar, dubai, netherlands, germany").
+ */
+export function takeTurns(lists: FoundJob[][]): FoundJob[] {
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  const mixed: FoundJob[] = [];
+  for (let i = 0; i < longest; i++) {
+    for (const list of lists) if (i < list.length) mixed.push(list[i]);
+  }
+  return mixed;
+}
+
 /** Same ad from two searches → keep one. At most 30. */
 export function uniqueJobs(found: FoundJob[]): FoundJob[] {
   const seen = new Set<string>();
