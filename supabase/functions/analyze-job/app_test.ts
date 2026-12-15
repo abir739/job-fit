@@ -446,7 +446,10 @@ Deno.test("find jobs: known country → its code; unknown place → no country",
       deps({ searchJobs: search.searchJobs }),
       request("POST", { findJobs: place }),
     );
-    assertEquals(await res.json(), { jobs: [] });
+    assertEquals(await res.json(), {
+      jobs: [],
+      searches: [`flutter developer in ${place}`],
+    });
     assertEquals(search.calls, [{ query: `flutter developer in ${place}`, country }]);
   }
 });

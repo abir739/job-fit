@@ -3,7 +3,12 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { isOwner } from "./auth.ts";
-import type { AskGemini, StreamGemini, TextStream } from "./gemini.ts";
+import type {
+  AskGemini,
+  AskTurn,
+  StreamGemini,
+  TextStream,
+} from "./gemini.ts";
 import {
   findBySameJob,
   findBySameText,
@@ -18,7 +23,13 @@ import {
   type SearchJobs,
   uniqueJobs,
 } from "./jsearch.ts";
-import { COVER_LETTER_NOTE, OUTPUT_NOTE, RANK_NOTE } from "./prompts.ts";
+import {
+  COVER_LETTER_NOTE,
+  OUTPUT_NOTE,
+  RANK_NOTE,
+  SEARCH_NOTE,
+} from "./prompts.ts";
+import { chooseAndSearch } from "./toolsearch.ts";
 import {
   AUTH_FAILS_ALL,
   AUTH_FAILS_PER_IP,
@@ -37,6 +48,10 @@ export type Deps = {
   askGemini: AskGemini;
   /** Gemini, streamed (for the cover letter). */
   streamGemini: StreamGemini;
+  /** Gemini, one turn of a conversation with tools (for Find jobs). */
+  askTurn: AskTurn;
+  /** Whether the model chooses the job searches (TOOL_SEARCH); default on. */
+  toolSearch?: () => boolean;
   searchJobs: SearchJobs;
   /** Read on every request, so a changed secret is used at once. */
   ownerPassphrase: () => string;
@@ -234,6 +249,74 @@ async function findJobs(deps: Ctx, where: unknown): Promise<Response> {
     return json({ error: "Job search is not set up (JSEARCH_API_KEY)" }, 500);
   }
   const place = String(where ?? "").trim().slice(0, 100);
+
+  // 1. The model chooses the searches (see toolsearch.ts); if that is off
+  //    or gives nothing, the fixed searches below.
+  let found: FoundJob[] = [];
+  let searches: string[] = [];
+  let settings: Awaited<ReturnType<typeof loadSettings>> | undefined;
+  if (deps.toolSearch?.() ?? true) {
+    settings = await loadSettings(deps.db);
+    if (settings instanceof Response) return settings;
+    const max = deps.dailyLimits().searches;
+    const chosen = await chooseAndSearch(
+      {
+        askTurn: deps.askTurn,
+        searchJobs: deps.searchJobs,
+        takeSearch: async () =>
+          (await wait(deps, "jsearch:day", { max, windowSeconds: DAY })) === 0,
+        log: deps.log,
+        ai: ai(deps),
+      },
+      `${settings.instructions}\n\n# profile.md\n${settings.profile}\n${SEARCH_NOTE}`,
+      place,
+    );
+    if (chosen) ({ found, searches } = chosen);
+  }
+  if (searches.length === 0) {
+    const fixed = await fixedSearches(deps, place);
+    if (fixed instanceof Response) return fixed;
+    ({ found, searches } = fixed);
+  }
+
+  // 2. Jobs I already applied to (or closed) are not shown again.
+  found = await withoutClosedJobs(deps, uniqueJobs(found));
+  if (found.length === 0) return json({ jobs: [], searches });
+
+  // 3. Let Gemini rank them with my rules. If it is busy, show them unranked.
+  //    It can only pick from this list: no invented ads.
+  settings ??= await loadSettings(deps.db);
+  if (settings instanceof Response) return settings;
+  const list = found.map((j, i) =>
+    `#${i} ${j.title} | ${j.company} | ${j.location}\n${j.summary.slice(0, 700)}`
+  ).join("\n\n");
+  const text = await deps.askGemini(
+    `${settings.instructions}\n\n# profile.md\n${settings.profile}\n${RANK_NOTE}`,
+    `Job ads:\n"""\n${list}\n"""`,
+    { responseMimeType: "application/json", responseJsonSchema: RANK_SCHEMA },
+    ai(deps),
+  );
+  if (text instanceof Response) {
+    return json({ jobs: found.slice(0, 10), searches });
+  }
+  try {
+    const picks = JSON.parse(text).picks as { index: number; why: string }[];
+    const jobs = picks
+      .filter((p) => found[p.index])
+      .slice(0, 10)
+      .map((p) => ({ ...found[p.index], why: String(p.why ?? "") }));
+    return json({ jobs, searches });
+  } catch {
+    deps.log("warn", "ranking_unreadable", { chars: text.length });
+    return json({ jobs: found.slice(0, 10), searches });
+  }
+}
+
+/** The fixed searches: "flutter developer in <place>", or Tunisia + remote. */
+async function fixedSearches(
+  deps: Ctx,
+  place: string,
+): Promise<{ found: FoundJob[]; searches: string[] } | Response> {
   const searches: [string, string | undefined][] = place
     ? [[`flutter developer in ${place}`, COUNTRY_CODES[place.toLowerCase()]]]
     : [["flutter developer in Tunisia", "tn"], [
@@ -253,7 +336,7 @@ async function findJobs(deps: Ctx, where: unknown): Promise<Response> {
     return tooMany(`Daily job search limit reached (${max})`, seconds);
   }
 
-  let found: FoundJob[] = [];
+  const found: FoundJob[] = [];
   let lastError: unknown;
   for (
     const result of await Promise.allSettled(
@@ -266,33 +349,44 @@ async function findJobs(deps: Ctx, where: unknown): Promise<Response> {
   if (found.length === 0 && lastError !== undefined) {
     return json({ error: `Job search failed (${lastError})` }, 502);
   }
-  found = uniqueJobs(found);
-  if (found.length === 0) return json({ jobs: [] });
+  return { found, searches: searches.map(([q]) => q) };
+}
 
-  // Let Gemini rank them with my rules. If it is busy, show them unranked.
-  const settings = await loadSettings(deps.db);
-  if (settings instanceof Response) return settings;
-  const list = found.map((j, i) =>
-    `#${i} ${j.title} | ${j.company} | ${j.location}\n${j.summary.slice(0, 700)}`
-  ).join("\n\n");
-  const text = await deps.askGemini(
-    `${settings.instructions}\n\n# profile.md\n${settings.profile}\n${RANK_NOTE}`,
-    `Job ads:\n"""\n${list}\n"""`,
-    { responseMimeType: "application/json", responseJsonSchema: RANK_SCHEMA },
-    ai(deps),
-  );
-  if (text instanceof Response) return json({ jobs: found.slice(0, 10) });
-  try {
-    const picks = JSON.parse(text).picks as { index: number; why: string }[];
-    const jobs = picks
-      .filter((p) => found[p.index])
-      .slice(0, 10)
-      .map((p) => ({ ...found[p.index], why: String(p.why ?? "") }));
-    return json({ jobs });
-  } catch {
-    deps.log("warn", "ranking_unreadable", { chars: text.length });
-    return json({ jobs: found.slice(0, 10) });
+/** Statuses that mean I already applied (or the job is closed for me). */
+export const CLOSED_STATUSES = ["applied", "interview", "rejected", "offer"];
+
+/** Drops jobs whose title + company match a closed job in my history. */
+async function withoutClosedJobs(
+  deps: Ctx,
+  jobs: FoundJob[],
+): Promise<FoundJob[]> {
+  if (jobs.length === 0) return jobs;
+  const { data, error } = await deps.db
+    .from("job_history")
+    .select("analysis")
+    .in("status", CLOSED_STATUSES)
+    .limit(500);
+  if (error || !Array.isArray(data)) {
+    if (error) {
+      deps.log("warn", "history_read_failed", { error: errorText(error) });
+    }
+    return jobs; // better to show a job twice than none
   }
+  const key = (title: unknown, company: unknown) =>
+    `${String(title ?? "").trim().toLowerCase()}|${
+      String(company ?? "").trim().toLowerCase()
+    }`;
+  const closed = new Set(
+    data
+      .map((row) => row?.analysis)
+      .filter((a) => a?.title && a?.company)
+      .map((a) => key(a.title, a.company)),
+  );
+  const kept = jobs.filter((j) => !closed.has(key(j.title, j.company)));
+  if (kept.length < jobs.length) {
+    deps.log("info", "closed_jobs_hidden", { count: jobs.length - kept.length });
+  }
+  return kept;
 }
 
 // Asks for the analysis and checks it. A bad answer (not JSON, a missing
@@ -429,7 +523,8 @@ async function deleteJob(deps: Ctx, body: Body): Promise<Response> {
 //                      returns the saved entry instead, with alreadySaved: true.
 //   POST { coverLetterFor: id } → a short cover letter for that saved job (also saved).
 //                      With stream: true, the letter comes as it is written (NDJSON).
-//   POST { findJobs: "where" } → up to 10 open job ads (JSearch), best matches first (not saved).
+//   POST { findJobs: "where" } → up to 10 open job ads (JSearch), best matches first (not saved),
+//                      and the searches that were run (chosen by the model, see toolsearch.ts).
 //   GET              → the 50 most recent history entries.
 //   PATCH { id, status } → update the application status of one entry.
 //   DELETE { id }    → remove one entry from the history.
@@ -452,6 +547,7 @@ export async function handle(deps: Deps, req: Request): Promise<Response> {
   const ctx: Ctx = { ...deps, log, info: { route: req.method.toLowerCase() } };
   ctx.askGemini = cappedAi(ctx, ctx.askGemini);
   ctx.streamGemini = cappedAi(ctx, ctx.streamGemini);
+  ctx.askTurn = cappedAi(ctx, ctx.askTurn);
   // A page from another site is refused before anything else, so it cannot
   // use up the passphrase tries either. (Not a lock: only browsers send Origin.)
   const blocked = origin !== null && allowed === null;

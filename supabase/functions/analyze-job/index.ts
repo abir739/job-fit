@@ -10,6 +10,8 @@
 // Optional AI_DAILY_LIMIT (default 150 Gemini calls a day) and
 // JSEARCH_DAILY_LIMIT (default 20 searches a day). Counts are kept in the
 // rate_limits table (supabase/migrations).
+// TOOL_SEARCH=off: Find jobs uses fixed searches instead of letting the
+// model choose them.
 // ALLOWED_ORIGINS: sites that may call from a browser, comma-separated
 // (e.g. https://abir739.github.io). Not set → any site, as before.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
@@ -17,7 +19,11 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./app.ts";
 import { parseOrigins } from "./http.ts";
-import { geminiClient, geminiStreamClient } from "./gemini.ts";
+import {
+  geminiClient,
+  geminiStreamClient,
+  geminiTurnClient,
+} from "./gemini.ts";
 import { jsearchClient } from "./jsearch.ts";
 import {
   dbTakeToken,
@@ -51,6 +57,8 @@ const deps = {
   db,
   askGemini: geminiClient(gemini),
   streamGemini: geminiStreamClient(gemini),
+  askTurn: geminiTurnClient(gemini),
+  toolSearch: () => env("TOOL_SEARCH").toLowerCase() !== "off",
   searchJobs: jsearchClient({ apiKey: () => env("JSEARCH_API_KEY") }),
   ownerPassphrase: () => env("OWNER_PASSPHRASE"),
   jsearchConfigured: () => env("JSEARCH_API_KEY") !== "",

@@ -35,7 +35,12 @@ export type AskOptions = {
   exclude?: string[];
 };
 
-type Answer = { text: string; model: string; ms: number };
+/** One part of a turn: text, a function call or response, a thought signature... */
+export type Part = Record<string, unknown>;
+/** One turn of a conversation with the model. */
+export type Content = { role: "user" | "model"; parts: Part[] };
+
+type Answer = { text: string; content: Content; model: string; ms: number };
 
 /** Returns the model's text, or an error Response to send as is. */
 export type AskGemini = (
@@ -91,10 +96,13 @@ async function callModel(
     throw res.status;
   }
   const result = await res.json();
-  const text = result?.candidates?.[0]?.content?.parts
-    ?.map((p: { text?: string }) => p.text ?? "")
-    .join("") ?? "";
-  return { text, model, ms: Date.now() - started };
+  const parts: Part[] = result?.candidates?.[0]?.content?.parts ?? [];
+  return {
+    text: textOf(result),
+    content: { role: "model", parts },
+    model,
+    ms: Date.now() - started,
+  };
 }
 
 // Starts the first model; if it fails, or has not answered after
@@ -161,7 +169,7 @@ function hedged<T>(
 function prepare(
   settings: GeminiSettings,
   systemPrompt: string,
-  userText: string,
+  conversation: string | Content[],
   generationConfig: Record<string, unknown>,
   tools: unknown[] | undefined,
   exclude: string[],
@@ -171,7 +179,9 @@ function prepare(
   const models = allowed.length > 0 ? allowed : settings.models;
   const requestBody = JSON.stringify({
     systemInstruction: { parts: [{ text: systemPrompt }] },
-    contents: [{ role: "user", parts: [{ text: userText }] }],
+    contents: typeof conversation === "string"
+      ? [{ role: "user", parts: [{ text: conversation }] }]
+      : conversation,
     ...(tools ? { tools } : {}),
     generationConfig: {
       ...generationConfig,
@@ -214,6 +224,58 @@ export function geminiClient(settings: GeminiSettings): AskGemini {
     if (answer instanceof Response) return answer;
     onAnswer?.(answer.model, answer.ms);
     return answer.text;
+  };
+}
+
+// ---------- Several turns (function calling) ----------
+
+/** The model's turn, and which model wrote it. */
+export type Turn = { content: Content; model: string };
+
+/**
+ * One turn of a conversation that may call tools. With `model` set, only
+ * that model is used: thought signatures in the conversation are only valid
+ * for the model that wrote them. Without it, the usual fallback and hedging.
+ */
+export type AskTurn = (
+  systemPrompt: string,
+  contents: Content[],
+  generationConfig: Record<string, unknown>,
+  options?: AskOptions & { model?: string },
+) => Promise<Turn | Response>;
+
+export function geminiTurnClient(settings: GeminiSettings): AskTurn {
+  return async (
+    systemPrompt,
+    contents,
+    generationConfig,
+    {
+      tools,
+      timeoutMs = MODEL_TIMEOUT_MS,
+      hedgeAfterMs = HEDGE_AFTER_MS,
+      log = settings.log ?? jsonLog(),
+      onAnswer,
+      exclude = [],
+      model: only,
+    } = {},
+  ) => {
+    const prepared = prepare(
+      settings,
+      systemPrompt,
+      contents,
+      generationConfig,
+      tools,
+      exclude,
+    );
+    const answer = await hedged(
+      only ? [only] : prepared.models,
+      (model, signal) =>
+        callModel(settings, model, prepared.requestBody, signal, timeoutMs, log),
+      hedgeAfterMs,
+    );
+    if (answer instanceof Response) return answer;
+    onAnswer?.(answer.model, answer.ms);
+    return { content: answer.content, model: answer.model };
   };
 }
 

@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertInstanceOf } from "jsr:@std/assert@1";
-import { geminiClient } from "./gemini.ts";
+import { geminiClient, geminiTurnClient } from "./gemini.ts";
 
 // What a fake model does: answer `text` (or fail with `status`) after
 // `delayMs`, or never answer at all.
@@ -233,4 +233,42 @@ test("a failing model is logged as JSON fields, without the prompt", async () =>
   assertEquals(logged[0].status, 503);
   const all = JSON.stringify(logged);
   assert(!all.includes("SECRET"), all);
+});
+
+function turnClient(replies: Record<string, Reply>, models = ["main", "backup"]) {
+  const fake = fakeFetch(replies);
+  const askTurn = geminiTurnClient({
+    apiKey: () => "test-key",
+    models,
+    thinkingLevel: "low",
+    fetch: fake.fetch,
+    log: () => {},
+  });
+  return { askTurn, calls: fake.calls };
+}
+
+test("turn client: sends the whole conversation, returns the model's turn and model", async () => {
+  const { askTurn, calls } = turnClient({ main: { text: "done" } });
+  const contents = [
+    { role: "user" as const, parts: [{ text: "Place: Germany" }] },
+    { role: "model" as const, parts: [{ functionCall: { name: "f" }, thoughtSignature: "s" }] },
+  ];
+  const turn = await askTurn("system", contents, {}, { ...fast, tools: [{ x: 1 }] });
+  assert(!(turn instanceof Response));
+  assertEquals(turn.model, "main");
+  assertEquals(turn.content, { role: "model", parts: [{ text: "done" }] });
+  assertEquals(calls[0].body.contents, contents);
+  assertEquals(calls[0].body.tools, [{ x: 1 }]);
+});
+
+test("turn client: a pinned model is the only one tried", async () => {
+  const { askTurn, calls } = turnClient({
+    main: { status: 503 },
+    backup: { text: "would answer" },
+  });
+  const turn = await askTurn("system", [], {}, { ...fast, model: "main" });
+  assertInstanceOf(turn, Response);
+  assertEquals(turn.status, 502);
+  await turn.body?.cancel();
+  assertEquals(calls.map((c) => c.model), ["main"]);
 });
