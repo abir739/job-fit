@@ -1,6 +1,7 @@
 // Gemini client with model fallback and hedged requests.
 
 import { json } from "./http.ts";
+import { jsonLog, type Log } from "./log.ts";
 
 // Tried in order: if a model is busy (503/429) or unknown (404), the next one is used.
 export const RETRY_STATUSES = [400, 404, 429, 500, 503];
@@ -18,13 +19,21 @@ export type GeminiSettings = {
   thinkingLevel: string;
   /** Replaced in tests. */
   fetch?: typeof fetch;
+  /** Default log for model errors (a request passes its own). */
+  log?: Log;
 };
 
 export type AskOptions = {
   tools?: unknown[];
   timeoutMs?: number;
   hedgeAfterMs?: number;
+  /** Where model errors go (with the request id). */
+  log?: Log;
+  /** Called once, with the model whose answer was used and its time. */
+  onAnswer?: (model: string, ms: number) => void;
 };
+
+type Answer = { text: string; model: string; ms: number };
 
 /** Returns the model's text, or an error Response to send as is. */
 export type AskGemini = (
@@ -41,7 +50,8 @@ async function callModel(
   requestBody: string,
   signal: AbortSignal,
   timeoutMs: number,
-): Promise<string> {
+  log: Log,
+): Promise<Answer> {
   const doFetch = settings.fetch ?? fetch;
   const started = Date.now();
   let res: Response;
@@ -61,19 +71,28 @@ async function callModel(
   } catch (e) {
     // Cancelled because another model answered first: not an error.
     if (!signal.aborted) {
-      console.error("Gemini timeout/network error", model, String(e));
+      log("warn", "model_timeout", {
+        model,
+        ms: Date.now() - started,
+        error: String(e),
+      });
     }
     throw "timeout";
   }
   if (!res.ok) {
-    console.error("Gemini error", model, res.status, await res.text());
+    // Gemini's error body says why (quota, bad key...); it holds no prompt.
+    log("warn", "model_error", {
+      model,
+      status: res.status,
+      detail: (await res.text()).slice(0, 300),
+    });
     throw res.status;
   }
   const result = await res.json();
-  console.log("Model used:", model, `${Date.now() - started} ms`);
-  return result?.candidates?.[0]?.content?.parts
+  const text = result?.candidates?.[0]?.content?.parts
     ?.map((p: { text?: string }) => p.text ?? "")
     .join("") ?? "";
+  return { text, model, ms: Date.now() - started };
 }
 
 // Starts the first model; if it fails, or has not answered after
@@ -89,6 +108,8 @@ export function geminiClient(settings: GeminiSettings): AskGemini {
       tools,
       timeoutMs = MODEL_TIMEOUT_MS,
       hedgeAfterMs = HEDGE_AFTER_MS,
+      log = settings.log ?? jsonLog(),
+      onAnswer,
     } = {},
   ) => {
     const requestBody = JSON.stringify({
@@ -111,12 +132,14 @@ export function geminiClient(settings: GeminiSettings): AskGemini {
       let finished = false;
       let lastError: unknown = "timeout";
 
-      const finish = (value: string | Response) => {
+      const finish = (value: Answer | Response) => {
         if (finished) return;
         finished = true;
         timers.forEach((t) => clearTimeout(t));
         cancel.abort(); // stop the slower calls
-        resolve(value);
+        if (value instanceof Response) return resolve(value);
+        onAnswer?.(value.model, value.ms);
+        resolve(value.text);
       };
       const busy = () =>
         json({ error: `AI is busy right now (${lastError})` }, 502);
@@ -130,9 +153,8 @@ export function geminiClient(settings: GeminiSettings): AskGemini {
         const model = models[next++];
         running++;
         timers.push(setTimeout(startNext, hedgeAfterMs));
-        callModel(settings, model, requestBody, cancel.signal, timeoutMs).then(
-          finish,
-          (error) => {
+        callModel(settings, model, requestBody, cancel.signal, timeoutMs, log)
+          .then(finish, (error) => {
             running--;
             lastError = error;
             // e.g. a bad key: other models would fail the same way.
@@ -141,8 +163,7 @@ export function geminiClient(settings: GeminiSettings): AskGemini {
             } else {
               startNext();
             }
-          },
-        );
+          });
       };
 
       startNext();

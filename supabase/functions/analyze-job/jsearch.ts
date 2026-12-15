@@ -1,5 +1,7 @@
 // Job search with JSearch (RapidAPI).
 
+import { jsonLog, type Log } from "./log.ts";
+
 // v5 of the API: "/search" was replaced by "/search-v2".
 export const JSEARCH_URL = "https://jsearch.p.rapidapi.com/search-v2";
 export const JSEARCH_TIMEOUT_MS = 30_000;
@@ -25,7 +27,11 @@ export type FoundJob = {
 };
 
 /** One JSearch query → simplified jobs. Rejects with the HTTP status. */
-export type SearchJobs = (query: string, country?: string) => Promise<FoundJob[]>;
+export type SearchJobs = (
+  query: string,
+  country?: string,
+  log?: Log,
+) => Promise<FoundJob[]>;
 
 export type JSearchSettings = {
   /** Read on every call, so a changed secret is used at once. */
@@ -71,7 +77,7 @@ export function toFoundJob(j: Record<string, unknown>): FoundJob {
 
 export function jsearchClient(settings: JSearchSettings): SearchJobs {
   const doFetch = settings.fetch ?? fetch;
-  return async (query, country) => {
+  return async (query, country, log = jsonLog()) => {
     const params = new URLSearchParams({
       query,
       num_pages: "1",
@@ -86,13 +92,22 @@ export function jsearchClient(settings: JSearchSettings): SearchJobs {
       signal: AbortSignal.timeout(JSEARCH_TIMEOUT_MS),
     });
     if (!res.ok) {
-      console.error("JSearch error", query, res.status, await res.text());
+      log("warn", "search_error", {
+        query,
+        status: res.status,
+        detail: (await res.text()).slice(0, 300),
+      });
       throw res.status;
     }
     const body = await res.json();
     const list = jobList(body);
     if (list.length === 0) {
-      console.log("JSearch: no jobs", query, JSON.stringify(body).slice(0, 500));
+      // An unexpected answer shape shows up here (the query is my search
+      // words, not personal data).
+      log("info", "search_empty", {
+        query,
+        answer: JSON.stringify(body).slice(0, 300),
+      });
     }
     return list.map(toFoundJob).filter((j) => j.title && j.company);
   };
