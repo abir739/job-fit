@@ -1,9 +1,13 @@
-# Checks every pull request: formatting, static analysis, tests.
+# Checks every branch push and pull request: formatting, static analysis, tests.
 # Pushes to main run the same checks through deploy.yml, which calls this
 # workflow before building, so the live site is never deployed without them.
 name: CI
 
 on:
+  # Every branch push, so a branch is checked before it is merged to main
+  # (main itself runs these checks through deploy.yml).
+  push:
+    branches-ignore: [main]
   pull_request:
   workflow_call:
   workflow_dispatch:

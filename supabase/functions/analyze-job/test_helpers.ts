@@ -62,11 +62,13 @@ export function fakeGemini(answers: (string | Response)[] = []) {
     user: string;
     config: Record<string, unknown>;
   }[] = [];
-  const askGemini: AskGemini = (system, user, config) => {
+  const askGemini: AskGemini = (system, user, config, options) => {
     calls.push({ system, user, config });
-    return Promise.resolve(
-      answers.shift() ?? json({ error: "no answer queued in test" }, 502),
-    );
+    const answer = answers.shift() ??
+      json({ error: "no answer queued in test" }, 502);
+    // Like the real client: report the model whose answer is used.
+    if (typeof answer === "string") options?.onAnswer?.("fake-model", 3);
+    return Promise.resolve(answer);
   };
   return { askGemini, calls };
 }
@@ -106,6 +108,7 @@ export function deps(overrides: Partial<Deps> = {}): Deps {
     searchJobs: fakeSearch().searchJobs,
     ownerPassphrase: () => PASSPHRASE,
     jsearchConfigured: () => true,
+    writeLog: () => {}, // quiet tests; log_test.ts captures the lines
     ...overrides,
   };
 }
@@ -127,4 +130,15 @@ export function request(
       ? body
       : JSON.stringify(body),
   });
+}
+
+/** Collects log lines, parsed, for `writeLog`. */
+export function logLines() {
+  const lines: Record<string, unknown>[] = [];
+  const raw: string[] = [];
+  const writeLog = (line: string) => {
+    raw.push(line);
+    lines.push(JSON.parse(line));
+  };
+  return { lines, raw, writeLog };
 }

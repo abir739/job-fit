@@ -11,6 +11,7 @@ import {
   savedAnswer,
 } from "./history.ts";
 import { cors, json } from "./http.ts";
+import { errorText, jsonLog, type Log } from "./log.ts";
 import {
   COUNTRY_CODES,
   type FoundJob,
@@ -30,9 +31,26 @@ export type Deps = {
   ownerPassphrase: () => string;
   /** False when the JSearch key is not set. */
   jsearchConfigured: () => boolean;
+  /** Where log lines go (console.log by default; tests capture them). */
+  writeLog?: (line: string) => void;
 };
 
-async function writeCoverLetter(deps: Deps, id: unknown): Promise<Response> {
+/** What the request log line says about this request. */
+type RequestInfo = { route: string; model?: string; aiMs?: number };
+
+/** Deps plus this request's log (tagged with its id) and summary. */
+type Ctx = Deps & { log: Log; info: RequestInfo };
+
+/** Gemini options that log with the request id and note the model used. */
+const ai = (ctx: Ctx) => ({
+  log: ctx.log,
+  onAnswer: (model: string, ms: number) => {
+    ctx.info.model = model;
+    ctx.info.aiMs = ms;
+  },
+});
+
+async function writeCoverLetter(deps: Ctx, id: unknown): Promise<Response> {
   if (!Number.isInteger(id)) return json({ error: "Invalid id" }, 400);
   const { data: job, error } = await deps.db
     .from("job_history")
@@ -49,6 +67,7 @@ async function writeCoverLetter(deps: Deps, id: unknown): Promise<Response> {
     `# profile.md\n${settings.profile}\n${COVER_LETTER_NOTE}`,
     `Job description:\n"""\n${job.job_text}\n"""`,
     { responseMimeType: "text/plain" },
+    ai(deps),
   );
   if (letter instanceof Response) return letter;
   if (!letter.trim()) return json({ error: "AI returned an empty letter" }, 502);
@@ -57,13 +76,18 @@ async function writeCoverLetter(deps: Deps, id: unknown): Promise<Response> {
     .from("job_history")
     .update({ cover_letter: letter.trim() })
     .eq("id", id);
-  if (saveError) console.error("Cover letter save failed", saveError);
+  if (saveError) {
+    deps.log("error", "cover_letter_save_failed", {
+      id,
+      error: errorText(saveError),
+    });
+  }
 
   return json({ coverLetter: letter.trim() });
 }
 
 // Finds open job ads with JSearch, then lets Gemini pick the best for me.
-async function findJobs(deps: Deps, where: unknown): Promise<Response> {
+async function findJobs(deps: Ctx, where: unknown): Promise<Response> {
   if (!deps.jsearchConfigured()) {
     return json({ error: "Job search is not set up (JSEARCH_API_KEY)" }, 500);
   }
@@ -79,7 +103,7 @@ async function findJobs(deps: Deps, where: unknown): Promise<Response> {
   let lastError: unknown;
   for (
     const result of await Promise.allSettled(
-      searches.map(([q, c]) => deps.searchJobs(q, c)),
+      searches.map(([q, c]) => deps.searchJobs(q, c, deps.log)),
     )
   ) {
     if (result.status === "fulfilled") found.push(...result.value);
@@ -101,6 +125,7 @@ async function findJobs(deps: Deps, where: unknown): Promise<Response> {
     `${settings.instructions}\n\n# profile.md\n${settings.profile}\n${RANK_NOTE}`,
     `Job ads:\n"""\n${list}\n"""`,
     { responseMimeType: "application/json", responseJsonSchema: RANK_SCHEMA },
+    ai(deps),
   );
   if (text instanceof Response) return json({ jobs: found.slice(0, 10) });
   try {
@@ -111,13 +136,13 @@ async function findJobs(deps: Deps, where: unknown): Promise<Response> {
       .map((p) => ({ ...found[p.index], why: String(p.why ?? "") }));
     return json({ jobs });
   } catch {
-    console.error("Unparseable ranking", text);
+    deps.log("warn", "ranking_unreadable", { chars: text.length });
     return json({ jobs: found.slice(0, 10) });
   }
 }
 
 // POST { jobText }: facts about the job, saved to the history.
-async function analyzeJob(deps: Deps, jobTextValue: unknown): Promise<Response> {
+async function analyzeJob(deps: Ctx, jobTextValue: unknown): Promise<Response> {
   const jobText = String(jobTextValue ?? "").trim();
   if (!jobText) return json({ error: "jobText is empty" }, 400);
   if (jobText.length > MAX_JOB_CHARS) {
@@ -137,6 +162,7 @@ async function analyzeJob(deps: Deps, jobTextValue: unknown): Promise<Response> 
       responseMimeType: "application/json",
       responseJsonSchema: RESPONSE_SCHEMA,
     },
+    ai(deps),
   );
   if (text instanceof Response) return text;
 
@@ -144,7 +170,7 @@ async function analyzeJob(deps: Deps, jobTextValue: unknown): Promise<Response> 
   try {
     analysis = JSON.parse(text);
   } catch {
-    console.error("Unparseable AI output", text);
+    deps.log("error", "ai_output_not_json", { chars: text.length });
     return json({ error: "AI returned invalid JSON" }, 502);
   }
 
@@ -157,25 +183,27 @@ async function analyzeJob(deps: Deps, jobTextValue: unknown): Promise<Response> 
     .insert({ job_text: jobText, analysis })
     .select("id")
     .single();
-  if (saveError) console.error("History save failed", saveError);
+  if (saveError) {
+    deps.log("error", "history_save_failed", { error: errorText(saveError) });
+  }
 
   return json({ ...analysis, historyId: saved?.id ?? null });
 }
 
-async function listHistory(deps: Deps): Promise<Response> {
+async function listHistory(deps: Ctx): Promise<Response> {
   const { data, error } = await deps.db
     .from("job_history")
     .select("id, created_at, status, cover_letter, analysis")
     .order("created_at", { ascending: false })
     .limit(50);
   if (error) {
-    console.error("History read failed", error);
+    deps.log("error", "history_read_failed", { error: errorText(error) });
     return json({ error: "History not readable" }, 500);
   }
   return json(data);
 }
 
-async function updateStatus(deps: Deps, req: Request): Promise<Response> {
+async function updateStatus(deps: Ctx, req: Request): Promise<Response> {
   let id: unknown, status: unknown;
   try {
     ({ id, status } = await req.json());
@@ -190,13 +218,13 @@ async function updateStatus(deps: Deps, req: Request): Promise<Response> {
     .update({ status })
     .eq("id", id);
   if (error) {
-    console.error("Status update failed", error);
+    deps.log("error", "status_update_failed", { error: errorText(error) });
     return json({ error: "Status not saved" }, 500);
   }
   return json({ id, status });
 }
 
-async function deleteJob(deps: Deps, req: Request): Promise<Response> {
+async function deleteJob(deps: Ctx, req: Request): Promise<Response> {
   let id: unknown;
   try {
     ({ id } = await req.json());
@@ -206,7 +234,7 @@ async function deleteJob(deps: Deps, req: Request): Promise<Response> {
   if (!Number.isInteger(id)) return json({ error: "Invalid id" }, 400);
   const { error } = await deps.db.from("job_history").delete().eq("id", id);
   if (error) {
-    console.error("Delete failed", error);
+    deps.log("error", "delete_failed", { error: errorText(error) });
     return json({ error: "Job not deleted" }, 500);
   }
   return json({ id, deleted: true });
@@ -222,14 +250,41 @@ async function deleteJob(deps: Deps, req: Request): Promise<Response> {
 //   DELETE { id }    → remove one entry from the history.
 export async function handle(deps: Deps, req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+
+  const started = Date.now();
+  const log = jsonLog({ requestId: crypto.randomUUID() }, deps.writeLog);
+  const ctx: Ctx = { ...deps, log, info: { route: req.method.toLowerCase() } };
+  const res = await route(ctx, req);
+
+  // One line per request: what was asked, how it ended, how long it took.
+  const { route: name, model, aiMs } = ctx.info;
+  log(
+    res.status >= 500 ? "error" : res.status >= 400 ? "warn" : "info",
+    "request",
+    { route: name, status: res.status, ms: Date.now() - started, model, aiMs },
+  );
+  return res;
+}
+
+async function route(ctx: Ctx, req: Request): Promise<Response> {
   const given = req.headers.get("x-owner-key") ?? "";
-  if (!(await isOwner(given, deps.ownerPassphrase()))) {
+  if (!(await isOwner(given, ctx.ownerPassphrase()))) {
+    ctx.info.route = "auth";
     return json({ error: "Wrong or missing passphrase" }, 401);
   }
 
-  if (req.method === "GET") return listHistory(deps);
-  if (req.method === "PATCH") return updateStatus(deps, req);
-  if (req.method === "DELETE") return deleteJob(deps, req);
+  if (req.method === "GET") {
+    ctx.info.route = "history";
+    return listHistory(ctx);
+  }
+  if (req.method === "PATCH") {
+    ctx.info.route = "status";
+    return updateStatus(ctx, req);
+  }
+  if (req.method === "DELETE") {
+    ctx.info.route = "delete";
+    return deleteJob(ctx, req);
+  }
   if (req.method !== "POST") {
     return json({ error: "Use GET, POST, PATCH or DELETE" }, 405);
   }
@@ -241,8 +296,13 @@ export async function handle(deps: Deps, req: Request): Promise<Response> {
     return json({ error: "Body must be JSON: { jobText }" }, 400);
   }
   if (body.coverLetterFor !== undefined) {
-    return writeCoverLetter(deps, body.coverLetterFor);
+    ctx.info.route = "cover_letter";
+    return writeCoverLetter(ctx, body.coverLetterFor);
   }
-  if (body.findJobs !== undefined) return findJobs(deps, body.findJobs);
-  return analyzeJob(deps, body.jobText);
+  if (body.findJobs !== undefined) {
+    ctx.info.route = "find_jobs";
+    return findJobs(ctx, body.findJobs);
+  }
+  ctx.info.route = "evaluate";
+  return analyzeJob(ctx, body.jobText);
 }

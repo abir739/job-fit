@@ -56,13 +56,15 @@ function fakeFetch(replies: Record<string, Reply>) {
 
 function client(replies: Record<string, Reply>, models = ["main", "backup"]) {
   const fake = fakeFetch(replies);
+  const logged: Record<string, unknown>[] = [];
   const ask = geminiClient({
     apiKey: () => "test-key",
     models,
     thinkingLevel: "low",
     fetch: fake.fetch,
+    log: (level, event, fields) => logged.push({ level, event, ...fields }),
   });
-  return { ask, calls: fake.calls };
+  return { ask, calls: fake.calls, logged };
 }
 
 // Short timings so the tests run fast; the real defaults are 10 s and 35 s.
@@ -200,4 +202,35 @@ test("answer split into several parts is joined", async () => {
     fetch: fetchFn as typeof fetch,
   });
   assertEquals(await ask("system", "user", {}, fast), "Hello world");
+});
+
+test("the model whose answer is used is reported once, with its time", async () => {
+  // main is slow, so the backup starts after the hedge delay and wins.
+  const { ask } = client({
+    main: { text: "slow", delayMs: 400 },
+    backup: { text: "fast" },
+  });
+  const used: [string, number][] = [];
+  const text = await ask("system", "user", {}, {
+    ...fast,
+    onAnswer: (model, ms) => used.push([model, ms]),
+  });
+  assertEquals(text, "fast");
+  assertEquals(used.length, 1);
+  assertEquals(used[0][0], "backup");
+  assert(used[0][1] >= 0);
+});
+
+test("a failing model is logged as JSON fields, without the prompt", async () => {
+  const { ask, logged } = client({
+    main: { status: 503 },
+    backup: { text: "ok" },
+  });
+  await ask("SECRET PROFILE", "SECRET JOB TEXT", {}, fast);
+  assertEquals(logged.length, 1);
+  assertEquals(logged[0].event, "model_error");
+  assertEquals(logged[0].model, "main");
+  assertEquals(logged[0].status, 503);
+  const all = JSON.stringify(logged);
+  assert(!all.includes("SECRET"), all);
 });
