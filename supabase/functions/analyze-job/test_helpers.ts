@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import type { Deps } from "./app.ts";
-import type { AskGemini } from "./gemini.ts";
+import type { AskGemini, AskOptions } from "./gemini.ts";
 import { json } from "./http.ts";
 import type { FoundJob, SearchJobs } from "./jsearch.ts";
 
@@ -61,9 +61,10 @@ export function fakeGemini(answers: (string | Response)[] = []) {
     system: string;
     user: string;
     config: Record<string, unknown>;
+    options?: AskOptions;
   }[] = [];
   const askGemini: AskGemini = (system, user, config, options) => {
-    calls.push({ system, user, config });
+    calls.push({ system, user, config, options });
     const answer = answers.shift() ??
       json({ error: "no answer queued in test" }, 502);
     // Like the real client: report the model whose answer is used.

@@ -10,6 +10,7 @@ import {
   fakeGemini,
   fakeSearch,
   job,
+  PASSPHRASE,
   methods,
   type Query,
   request,
@@ -139,10 +140,44 @@ Deno.test("DELETE { id } → entry removed; bad id → 400", async () => {
 
 // ---------- Evaluate a job ----------
 
-Deno.test("POST with bad JSON → 400", async () => {
-  const res = await handle(deps(), request("POST", "{oops"));
-  assertEquals(res.status, 400);
-  await res.body?.cancel();
+Deno.test("POST with bad JSON, or JSON that is not an object → 400", async () => {
+  for (const body of ["{oops", "[1, 2]", "null", "42"]) {
+    const res = await handle(deps(), request("POST", body));
+    assertEquals(res.status, 400, body);
+    await res.body?.cancel();
+  }
+});
+
+Deno.test("body over 64 KB → 413 before any query or AI call", async () => {
+  const big = JSON.stringify({ jobText: "x".repeat(70_000) });
+  // With a Content-Length header, and streamed without one.
+  const streamed = (method: string) =>
+    new Request("http://localhost/functions/v1/analyze-job", {
+      method,
+      headers: { "x-owner-key": PASSPHRASE },
+      body: new Blob([big]).stream(),
+    });
+  for (
+    const req of [
+      new Request("http://localhost/functions/v1/analyze-job", {
+        method: "POST",
+        headers: { "x-owner-key": PASSPHRASE, "content-length": `${big.length}` },
+        body: big,
+      }),
+      request("POST", big),
+      request("PATCH", big),
+      streamed("POST"),
+      streamed("DELETE"),
+    ]
+  ) {
+    const { db, queries } = fakeDb();
+    const gemini = fakeGemini();
+    const res = await handle(deps({ db, askGemini: gemini.askGemini }), req);
+    assertEquals(res.status, 413);
+    await res.body?.cancel();
+    assertEquals(queries, []);
+    assertEquals(gemini.calls.length, 0);
+  }
 });
 
 Deno.test("empty or too long job text → refused before any query or AI call", async () => {
@@ -231,16 +266,39 @@ Deno.test("title and company are matched literally (LIKE wildcards escaped)", ()
   assertEquals(likeLiteral(undefined), "");
 });
 
-Deno.test("AI answer that is not JSON → 502, nothing saved", async () => {
+Deno.test("bad AI answer twice (not JSON, then an unknown value) → 502, nothing saved", async () => {
   const { db, queries } = evaluationDb();
-  const gemini = fakeGemini(["Sure! Here is the analysis: {"]);
+  const gemini = fakeGemini([
+    "Sure! Here is the analysis: {",
+    JSON.stringify({ ...analysis, eligibility: "maybe" }),
+  ]);
   const res = await handle(
     deps({ db, askGemini: gemini.askGemini }),
     request("POST", { jobText: "a job" }),
   );
   assertEquals(res.status, 502);
-  assertEquals(await res.json(), { error: "AI returned invalid JSON" });
+  assertEquals(await res.json(), { error: "AI returned an invalid answer" });
+  assertEquals(gemini.calls.length, 2);
   assert(!queries.some((q) => methods(q).includes("insert")));
+});
+
+Deno.test("bad AI answer → retried without that model; the good answer is saved", async () => {
+  const { db, queries } = evaluationDb();
+  const gemini = fakeGemini([
+    JSON.stringify({ ...analysis, blockers: ["somethingNew"] }),
+    JSON.stringify({ ...analysis, title: "  Flutter Developer  ", extra: "x" }),
+  ]);
+  const res = await handle(
+    deps({ db, askGemini: gemini.askGemini }),
+    request("POST", { jobText: "a job" }),
+  );
+  assertEquals(res.status, 200);
+  // Trimmed, unknown keys dropped: only checked data is saved and returned.
+  assertEquals(await res.json(), { ...analysis, historyId: 7 });
+  assertEquals(gemini.calls[0].options?.exclude, []);
+  assertEquals(gemini.calls[1].options?.exclude, ["fake-model"]);
+  const insert = queries.find((q) => methods(q).includes("insert"));
+  assertEquals(argsOf(insert!, "insert"), [{ job_text: "a job", analysis }]);
 });
 
 Deno.test("AI busy → its error is passed on", async () => {

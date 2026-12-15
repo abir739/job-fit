@@ -10,7 +10,7 @@ import {
   loadSettings,
   savedAnswer,
 } from "./history.ts";
-import { cors, json } from "./http.ts";
+import { cors, json, readJson } from "./http.ts";
 import { errorText, jsonLog, type Log } from "./log.ts";
 import {
   COUNTRY_CODES,
@@ -20,6 +20,7 @@ import {
 } from "./jsearch.ts";
 import { COVER_LETTER_NOTE, OUTPUT_NOTE, RANK_NOTE } from "./prompts.ts";
 import { JOB_STATUSES, RANK_SCHEMA, RESPONSE_SCHEMA } from "./schema.ts";
+import { type Analysis, validateAnalysis } from "./validate.ts";
 
 export const MAX_JOB_CHARS = 20_000;
 
@@ -40,6 +41,9 @@ type RequestInfo = { route: string; model?: string; aiMs?: number };
 
 /** Deps plus this request's log (tagged with its id) and summary. */
 type Ctx = Deps & { log: Log; info: RequestInfo };
+
+/** A request body: always an object once read (see `route`). */
+type Body = Record<string, unknown>;
 
 /** Gemini options that log with the request id and note the model used. */
 const ai = (ctx: Ctx) => ({
@@ -141,6 +145,57 @@ async function findJobs(deps: Ctx, where: unknown): Promise<Response> {
   }
 }
 
+// Asks for the analysis and checks it. A bad answer (not JSON, a missing
+// field, an unknown value) gets one retry on another model, then a 502.
+async function askForAnalysis(
+  deps: Ctx,
+  system: string,
+  user: string,
+): Promise<Analysis | Response> {
+  const tried: string[] = [];
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let model = "";
+    const text = await deps.askGemini(
+      system,
+      user,
+      {
+        responseMimeType: "application/json",
+        responseJsonSchema: RESPONSE_SCHEMA,
+      },
+      {
+        ...ai(deps),
+        exclude: [...tried],
+        onAnswer: (name, ms) => {
+          model = name;
+          ai(deps).onAnswer(name, ms);
+        },
+      },
+    );
+    if (text instanceof Response) return text;
+
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      value = undefined;
+    }
+    const checked = value === undefined
+      ? { ok: false as const, error: "not JSON" }
+      : validateAnalysis(value);
+    if (checked.ok) return checked.analysis;
+
+    // Size only: the answer quotes the job ad.
+    deps.log("warn", "ai_output_invalid", {
+      attempt,
+      model,
+      error: checked.error,
+      chars: text.length,
+    });
+    if (model) tried.push(model);
+  }
+  return json({ error: "AI returned an invalid answer" }, 502);
+}
+
 // POST { jobText }: facts about the job, saved to the history.
 async function analyzeJob(deps: Ctx, jobTextValue: unknown): Promise<Response> {
   const jobText = String(jobTextValue ?? "").trim();
@@ -155,24 +210,12 @@ async function analyzeJob(deps: Ctx, jobTextValue: unknown): Promise<Response> {
   const settings = await loadSettings(deps.db);
   if (settings instanceof Response) return settings;
 
-  const text = await deps.askGemini(
+  const analysis = await askForAnalysis(
+    deps,
     `${settings.instructions}\n\n# profile.md\n${settings.profile}\n${OUTPUT_NOTE}`,
     `Job description:\n"""\n${jobText}\n"""`,
-    {
-      responseMimeType: "application/json",
-      responseJsonSchema: RESPONSE_SCHEMA,
-    },
-    ai(deps),
   );
-  if (text instanceof Response) return text;
-
-  let analysis: Record<string, unknown>;
-  try {
-    analysis = JSON.parse(text);
-  } catch {
-    deps.log("error", "ai_output_not_json", { chars: text.length });
-    return json({ error: "AI returned invalid JSON" }, 502);
-  }
+  if (analysis instanceof Response) return analysis;
 
   const sameJob = await findBySameJob(deps.db, analysis);
   if (sameJob) return savedAnswer(sameJob);
@@ -203,13 +246,8 @@ async function listHistory(deps: Ctx): Promise<Response> {
   return json(data);
 }
 
-async function updateStatus(deps: Ctx, req: Request): Promise<Response> {
-  let id: unknown, status: unknown;
-  try {
-    ({ id, status } = await req.json());
-  } catch {
-    return json({ error: "Body must be JSON: { id, status }" }, 400);
-  }
+async function updateStatus(deps: Ctx, body: Body): Promise<Response> {
+  const { id, status } = body;
   if (!Number.isInteger(id) || !JOB_STATUSES.includes(String(status))) {
     return json({ error: "Invalid id or status" }, 400);
   }
@@ -224,13 +262,8 @@ async function updateStatus(deps: Ctx, req: Request): Promise<Response> {
   return json({ id, status });
 }
 
-async function deleteJob(deps: Ctx, req: Request): Promise<Response> {
-  let id: unknown;
-  try {
-    ({ id } = await req.json());
-  } catch {
-    return json({ error: "Body must be JSON: { id }" }, 400);
-  }
+async function deleteJob(deps: Ctx, body: Body): Promise<Response> {
+  const { id } = body;
   if (!Number.isInteger(id)) return json({ error: "Invalid id" }, 400);
   const { error } = await deps.db.from("job_history").delete().eq("id", id);
   if (error) {
@@ -277,23 +310,25 @@ async function route(ctx: Ctx, req: Request): Promise<Response> {
     ctx.info.route = "history";
     return listHistory(ctx);
   }
-  if (req.method === "PATCH") {
-    ctx.info.route = "status";
-    return updateStatus(ctx, req);
-  }
-  if (req.method === "DELETE") {
-    ctx.info.route = "delete";
-    return deleteJob(ctx, req);
-  }
-  if (req.method !== "POST") {
+  if (!["POST", "PATCH", "DELETE"].includes(req.method)) {
     return json({ error: "Use GET, POST, PATCH or DELETE" }, 405);
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: "Body must be JSON: { jobText }" }, 400);
+  // Capped at MAX_BODY_BYTES: a huge body is refused before it is read.
+  const read = await readJson(req);
+  if ("error" in read) return read.error;
+  if (typeof read.value !== "object" || read.value === null) {
+    return json({ error: "Body must be a JSON object" }, 400);
+  }
+  const body = read.value as Body;
+
+  if (req.method === "PATCH") {
+    ctx.info.route = "status";
+    return updateStatus(ctx, body);
+  }
+  if (req.method === "DELETE") {
+    ctx.info.route = "delete";
+    return deleteJob(ctx, body);
   }
   if (body.coverLetterFor !== undefined) {
     ctx.info.route = "cover_letter";
