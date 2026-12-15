@@ -1,10 +1,32 @@
-// JSON responses with CORS headers.
+// JSON responses and CORS headers.
 
+/** CORS headers sent on every answer (the allowed origin is set per request). */
 export const cors = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "content-type, x-owner-key",
   "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
 };
+
+/**
+ * The Access-Control-Allow-Origin value for a request's Origin header.
+ * No allowlist → "*" (any site). Else the origin itself if listed, or null:
+ * then the header is left out and the browser does not let the page read
+ * the answer. Apps without a browser (Android) send no Origin at all.
+ */
+export function allowedOrigin(
+  origin: string | null,
+  allowlist: string[],
+): string | null {
+  if (allowlist.length === 0) return "*";
+  return origin !== null && allowlist.includes(origin) ? origin : null;
+}
+
+/** The ALLOWED_ORIGINS secret: comma-separated, e.g. https://me.github.io */
+export function parseOrigins(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((o) => o.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+}
 
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
