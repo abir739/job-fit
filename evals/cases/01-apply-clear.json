@@ -1,0 +1,10 @@
+{
+  "id": "01-apply-clear",
+  "about": "Clear fit: Flutter, remote worldwide",
+  "expected": {
+    "verdict": "apply",
+    "blockers": []
+  },
+  "label": "draft",
+  "job": "Flutter Developer — Lumen Health (Remote, worldwide)\nWe build a Flutter app that helps people track their medication.\nYou have: 3+ years of Flutter and Dart; Riverpod or Bloc; REST APIs; unit and widget tests.\nNice to have: Firebase; CI/CD with GitHub Actions.\nFully remote, we hire in any country."
+}

@@ -1,0 +1,12 @@
+{
+  "id": "08-skip-swift-only",
+  "about": "Native iOS, Swift only",
+  "expected": {
+    "verdict": "skip",
+    "blockers": [
+      "mainFrameworkMissing"
+    ]
+  },
+  "label": "draft",
+  "job": "iOS Developer — Northlight Media (Remote, worldwide)\nBuild our native iOS app.\nYou have: 3+ years of Swift and SwiftUI; Combine; Core Data; App Store releases.\nRemote, any country."
+}

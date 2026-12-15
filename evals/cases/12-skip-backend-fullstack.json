@@ -1,0 +1,12 @@
+{
+  "id": "12-skip-backend-fullstack",
+  "about": "Full-stack web, mobile only a plus",
+  "expected": {
+    "verdict": "skip",
+    "blockers": [
+      "notMobileRole"
+    ]
+  },
+  "label": "draft",
+  "job": "Full-Stack Developer — Ledgerly (Remote, worldwide)\nBuild our web dashboard and its API.\nYou have: React and TypeScript; Node.js; PostgreSQL; 3+ years of web development.\nNice to have: some mobile experience (Flutter or React Native).\nRemote, worldwide."
+}

@@ -1,0 +1,10 @@
+{
+  "id": "20-apply-lead-mentoring",
+  "about": "Lead title, 6+ years, mentoring (not managing)",
+  "expected": {
+    "verdict": "apply",
+    "blockers": []
+  },
+  "label": "draft",
+  "job": "Lead Flutter Developer — Saltmarsh Games (Remote, worldwide)\nLead the technical work on our Flutter companion app and mentor two junior developers.\nYou have: 6+ years of mobile development; Flutter; Riverpod or Bloc; CI/CD.\nNo people management. Remote from anywhere."
+}

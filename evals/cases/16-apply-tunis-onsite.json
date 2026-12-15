@@ -1,0 +1,10 @@
+{
+  "id": "16-apply-tunis-onsite",
+  "about": "On-site in Tunis",
+  "expected": {
+    "verdict": "apply",
+    "blockers": []
+  },
+  "label": "draft",
+  "job": "Développeur Mobile Flutter — Jasmine Pay (Tunis, sur site)\nRejoignez l'équipe mobile de notre application de paiement.\nVous avez : 3 ans d'expérience en Flutter ; Bloc ou Riverpod ; API REST ; tests.\nUn plus : Firebase, Fastlane.\nPoste basé à Tunis (Les Berges du Lac)."
+}

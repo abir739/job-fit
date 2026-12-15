@@ -1,0 +1,10 @@
+{
+  "id": "15-caution-unknown-location",
+  "about": "Good fit, location not stated",
+  "expected": {
+    "verdict": "applyWithCaution",
+    "blockers": []
+  },
+  "label": "draft",
+  "job": "Flutter Developer — Pinecone Studio\nBuild apps for our clients in retail and travel.\nYou have: 3+ years of Flutter and Dart; Riverpod; REST APIs; writing tests.\nNice to have: Firebase.\nApply with your CV and two apps you are proud of."
+}

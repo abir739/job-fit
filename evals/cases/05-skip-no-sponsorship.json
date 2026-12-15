@@ -1,0 +1,12 @@
+{
+  "id": "05-skip-no-sponsorship",
+  "about": "UK hybrid, no visa sponsorship",
+  "expected": {
+    "verdict": "skip",
+    "blockers": [
+      "noSponsorship"
+    ]
+  },
+  "label": "draft",
+  "job": "Mobile Engineer (Flutter) — Teapot Labs (London, hybrid)\nBuild our Flutter app for independent coffee shops.\nYou have: 2+ years of Flutter; Firebase; REST.\nHybrid, 2 days a week in our London office. We are unable to sponsor visas: you must already have the right to work in the UK."
+}

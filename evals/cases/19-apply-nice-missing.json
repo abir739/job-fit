@@ -1,0 +1,10 @@
+{
+  "id": "19-apply-nice-missing",
+  "about": "All musts strong, nice-to-haves missing",
+  "expected": {
+    "verdict": "apply",
+    "blockers": []
+  },
+  "label": "draft",
+  "job": "Flutter Developer — Kestrel Travel (Remote, EMEA)\nBuild our trip-planning app.\nYou have: 3+ years of Flutter; Riverpod; REST APIs; tests.\nNice to have: Swift; Jetpack Compose; Unity.\nRemote within EMEA."
+}

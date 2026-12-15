@@ -1,0 +1,12 @@
+{
+  "id": "18-skip-react-native",
+  "about": "React Native role",
+  "expected": {
+    "verdict": "skip",
+    "blockers": [
+      "mainFrameworkMissing"
+    ]
+  },
+  "label": "draft",
+  "job": "Mobile Developer (React Native) — Swiftcart (Remote, worldwide)\nBuild our shopping app.\nYou have: 3+ years of React Native and TypeScript; Redux; REST APIs.\nRemote, any country."
+}

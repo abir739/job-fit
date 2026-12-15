@@ -1,0 +1,12 @@
+{
+  "id": "07-skip-language",
+  "about": "Fluent German required",
+  "expected": {
+    "verdict": "skip",
+    "blockers": [
+      "unsupportedLanguage"
+    ]
+  },
+  "label": "draft",
+  "job": "Flutter Entwickler (m/w/d) — Bergwerk Software (Remote, worldwide)\nYou will work closely with our German-speaking customers and product team.\nYou have: 3+ years of Flutter; Riverpod; REST. Fluent German (C1) is required.\nRemote from anywhere."
+}
