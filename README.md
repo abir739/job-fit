@@ -105,6 +105,10 @@ flutter run -d chrome          # runs with fake sample data, no server needed
 
 To use a real backend, pass `--dart-define=SUPABASE_URL=...` and `--dart-define=JOB_FUNCTION=...`.
 
+## Deploy
+
+Every push to `main` runs the checks, then deploys the Edge Function to Supabase and the web app to GitHub Pages. New SQL files in `supabase/migrations/` are run by hand in the Supabase SQL Editor, before merging the code that needs them.
+
 ## License
 
 Copyright (c) 2026 Abir Cherif. All rights reserved. The code is public to view as part of my portfolio; it may not be copied, reused or presented as someone else's work without my permission. See [LICENSE](LICENSE).
