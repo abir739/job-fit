@@ -47,7 +47,7 @@ Flutter web app ──► Supabase Edge Function ──► Gemini API
   Details and trade-offs: [docs/SECURITY.md](docs/SECURITY.md).
 - **Resilient AI calls.** If a model fails, the next one is tried at once; if it is just slow, a second model is started in parallel and the first answer wins (a "hedged request"). The cover letter streams in as the AI writes it, with a Stop button; it is saved only when complete.
 - **Errors are monitored, not the user.** Crashes on web and Android go to Sentry with readable stack traces. A filter strips every request body and header first, so no job text, CV or passphrase ever leaves the device.
-- **Job search in two steps.** A job API returns real, open ads; the AI then ranks them against my rules. The AI never invents postings or links.
+- **Job search with bounded function calling.** The AI chooses up to 4 searches from my profile (one `search_jobs` tool, at most 2 rounds, every argument checked in code); a job API returns real, open ads; the AI then ranks them against my rules, and can only pick ads that code fetched. The app shows which searches ran. Not an agent: code owns the loop and every limit.
 
 ## How this is tested
 

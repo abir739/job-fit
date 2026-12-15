@@ -93,19 +93,33 @@ class _JobSearchSectionState extends ConsumerState<JobSearchSection> {
             '$e',
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-          data: (jobs) {
-            if (jobs == null) return const SizedBox.shrink();
-            if (jobs.isEmpty) {
-              return Text(
-                'No matching jobs found. Try another place.',
-                style: text.bodyMedium?.copyWith(color: Colors.grey.shade700),
-              );
-            }
+          data: (result) {
+            if (result == null) return const SizedBox.shrink();
+            final grey = text.bodyMedium?.copyWith(color: Colors.grey.shade700);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final job in jobs)
-                  _FoundJobCard(job, onEvaluate: () => widget.onEvaluate(job)),
+                if (result.searches.isNotEmpty) ...[
+                  Text(
+                    'Searched: ${result.searches.join(' · ')}',
+                    key: const Key('searches'),
+                    style: text.bodySmall?.copyWith(
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (result.jobs.isEmpty)
+                  Text(
+                    'No matching jobs found. Try another place.',
+                    style: grey,
+                  )
+                else
+                  for (final job in result.jobs)
+                    _FoundJobCard(
+                      job,
+                      onEvaluate: () => widget.onEvaluate(job),
+                    ),
               ],
             );
           },

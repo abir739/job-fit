@@ -5,6 +5,9 @@ import type { Deps } from "./app.ts";
 import type {
   AskGemini,
   AskOptions,
+  AskTurn,
+  Content,
+  Part,
   StreamGemini,
   TextStream,
 } from "./gemini.ts";
@@ -114,6 +117,25 @@ export function fakeStreamGemini(answers: ((string | Error)[] | Response)[] = []
   return { streamGemini, calls, cancelled };
 }
 
+/**
+ * Model turns for function calling: each call takes the next queued list of
+ * parts (or a Response). Records what the model was sent each time.
+ */
+export function fakeTurns(answers: (Part[] | Response)[] = [], model = "fake-model") {
+  const calls: {
+    contents: Content[];
+    options?: AskOptions & { model?: string };
+  }[] = [];
+  const askTurn: AskTurn = (_system, contents, _config, options) => {
+    calls.push({ contents: structuredClone(contents), options });
+    const answer = answers.shift() ?? [{ text: "done" }];
+    if (answer instanceof Response) return Promise.resolve(answer);
+    options?.onAnswer?.(model, 3);
+    return Promise.resolve({ content: { role: "model", parts: answer }, model });
+  };
+  return { askTurn, calls };
+}
+
 /** A job search that answers each query with `answer(query, country)`. */
 export function fakeSearch(
   answer: (query: string, country?: string) => FoundJob[] | number = () => [],
@@ -165,6 +187,8 @@ export function deps(overrides: Partial<Deps> = {}): Deps {
     db: fakeDb().db,
     askGemini: fakeGemini().askGemini,
     streamGemini: fakeStreamGemini().streamGemini,
+    askTurn: fakeTurns().askTurn,
+    toolSearch: () => false, // the fixed searches; toolsearch_test.ts turns it on
     searchJobs: fakeSearch().searchJobs,
     ownerPassphrase: () => PASSPHRASE,
     jsearchConfigured: () => true,

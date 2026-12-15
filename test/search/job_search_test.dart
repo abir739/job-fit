@@ -11,29 +11,50 @@ import 'package:job_fit/search/job_search.dart';
 import 'package:job_fit/ui/home_page.dart';
 
 void main() {
-  test('sends POST { findJobs }, keeps only complete jobs', () async {
-    late http.Request sent;
+  test(
+    'sends POST { findJobs }, keeps only complete jobs and the searches',
+    () async {
+      late http.Request sent;
+      final finder = EdgeFunctionJobFinder(
+        endpoint: Uri.parse('https://example.test/functions/v1/analyze-job'),
+        client: MockClient((req) async {
+          sent = req;
+          return http.Response(
+            jsonEncode({
+              'jobs': [
+                {
+                  'title': 'Flutter Dev',
+                  'company': 'Acme',
+                  'url': 'https://a.b',
+                },
+                {'title': 'No company'},
+              ],
+              'searches': ['Flutter engineer (DE)', '', 42],
+            }),
+            200,
+          );
+        }),
+      );
+
+      final result = await finder.find(' Germany ');
+
+      expect(jsonDecode(sent.body), {'findJobs': 'Germany'});
+      expect(result.jobs, hasLength(1));
+      expect(result.jobs.single.company, 'Acme');
+      expect(result.searches, ['Flutter engineer (DE)']);
+    },
+  );
+
+  test('a server without searches → none shown', () async {
     final finder = EdgeFunctionJobFinder(
       endpoint: Uri.parse('https://example.test/functions/v1/analyze-job'),
-      client: MockClient((req) async {
-        sent = req;
-        return http.Response(
-          jsonEncode({
-            'jobs': [
-              {'title': 'Flutter Dev', 'company': 'Acme', 'url': 'https://a.b'},
-              {'title': 'No company'},
-            ],
-          }),
-          200,
-        );
-      }),
+      client: MockClient(
+        (_) async => http.Response(jsonEncode({'jobs': []}), 200),
+      ),
     );
-
-    final jobs = await finder.find(' Germany ');
-
-    expect(jsonDecode(sent.body), {'findJobs': 'Germany'});
-    expect(jobs, hasLength(1));
-    expect(jobs.single.company, 'Acme');
+    final result = await finder.find('');
+    expect(result.jobs, isEmpty);
+    expect(result.searches, isEmpty);
   });
 
   test('location: drops "via site" and extra spaces', () {
@@ -78,6 +99,12 @@ void main() {
 
     await tester.tap(find.text('Find jobs').last);
     await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Searched: Flutter developer (TN) · Flutter mobile engineer · remote',
+      ),
+      findsOneWidget,
+    );
     expect(
       find.text('Flutter-first role open to remote in Europe.'),
       findsOneWidget,

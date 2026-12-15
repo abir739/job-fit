@@ -66,12 +66,22 @@ class FoundJob {
   ].join('\n');
 }
 
-abstract interface class JobFinder {
-  /// [where] is optional, e.g. "Germany" or "remote".
-  Future<List<FoundJob>> find(String where);
+/// Jobs found, and the searches that were run to find them.
+class JobSearchResult {
+  const JobSearchResult(this.jobs, {this.searches = const []});
+
+  final List<FoundJob> jobs;
+
+  /// e.g. "Kotlin Android developer (DE)": chosen by the AI on the server.
+  final List<String> searches;
 }
 
-/// Asks the Edge Function: POST { findJobs: where } → { jobs: [...] }.
+abstract interface class JobFinder {
+  /// [where] is optional, e.g. "Germany" or "remote".
+  Future<JobSearchResult> find(String where);
+}
+
+/// Asks the Edge Function: POST { findJobs: where } → { jobs, searches }.
 class EdgeFunctionJobFinder implements JobFinder {
   EdgeFunctionJobFinder({required this.endpoint, http.Client? client})
     : _client = client ?? http.Client();
@@ -80,7 +90,7 @@ class EdgeFunctionJobFinder implements JobFinder {
   final http.Client _client;
 
   @override
-  Future<List<FoundJob>> find(String where) async {
+  Future<JobSearchResult> find(String where) async {
     final http.Response res;
     try {
       res = await _client
@@ -109,7 +119,15 @@ class EdgeFunctionJobFinder implements JobFinder {
         '${error ?? 'Server error'} (${res.statusCode}). Please try again.',
       );
     }
-    return [for (final j in jobs) ?FoundJob.tryFromJson(j)];
+    final searches = body is Map ? body['searches'] : null;
+    return JobSearchResult(
+      [for (final j in jobs) ?FoundJob.tryFromJson(j)],
+      searches: [
+        if (searches is List)
+          for (final s in searches)
+            if (s is String && s.trim().isNotEmpty) s.trim(),
+      ],
+    );
   }
 }
 
@@ -118,17 +136,20 @@ class FakeJobFinder implements JobFinder {
   const FakeJobFinder();
 
   @override
-  Future<List<FoundJob>> find(String where) async => const [
-    FoundJob(
-      title: 'Flutter Developer',
-      company: 'Sample Company',
-      location: 'Remote, Europe',
-      url: 'https://example.com/job/1',
-      posted: '2 days ago',
-      summary: 'Build our Flutter app. 3+ years Flutter, Riverpod, REST.',
-      why: 'Flutter-first role open to remote in Europe.',
-    ),
-  ];
+  Future<JobSearchResult> find(String where) async => const JobSearchResult(
+    [
+      FoundJob(
+        title: 'Flutter Developer',
+        company: 'Sample Company',
+        location: 'Remote, Europe',
+        url: 'https://example.com/job/1',
+        posted: '2 days ago',
+        summary: 'Build our Flutter app. 3+ years Flutter, Riverpod, REST.',
+        why: 'Flutter-first role open to remote in Europe.',
+      ),
+    ],
+    searches: ['Flutter developer (TN)', 'Flutter mobile engineer · remote'],
+  );
 }
 
 final jobFinderProvider = Provider<JobFinder>((ref) {
@@ -138,9 +159,9 @@ final jobFinderProvider = Provider<JobFinder>((ref) {
 });
 
 /// null = no search yet.
-class JobSearchController extends AsyncNotifier<List<FoundJob>?> {
+class JobSearchController extends AsyncNotifier<JobSearchResult?> {
   @override
-  FutureOr<List<FoundJob>?> build() {
+  FutureOr<JobSearchResult?> build() {
     ref.watch(jobFinderProvider); // log in / out → clear old results
     return null; // sync: ready on first frame
   }
@@ -154,6 +175,6 @@ class JobSearchController extends AsyncNotifier<List<FoundJob>?> {
 }
 
 final jobSearchProvider =
-    AsyncNotifierProvider<JobSearchController, List<FoundJob>?>(
+    AsyncNotifierProvider<JobSearchController, JobSearchResult?>(
       JobSearchController.new,
     );
