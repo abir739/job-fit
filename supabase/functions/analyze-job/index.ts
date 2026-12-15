@@ -17,7 +17,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./app.ts";
 import { parseOrigins } from "./http.ts";
-import { geminiClient } from "./gemini.ts";
+import { geminiClient, geminiStreamClient } from "./gemini.ts";
 import { jsearchClient } from "./jsearch.ts";
 import {
   dbTakeToken,
@@ -40,14 +40,17 @@ const models = [
 // Service key bypasses Row Level Security (tables are closed to the browser).
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
 
+const gemini = {
+  apiKey: () => env("GEMINI_API_KEY"),
+  models,
+  // minimal | low | medium | high
+  thinkingLevel: Deno.env.get("GEMINI_THINKING") ?? "low",
+};
+
 const deps = {
   db,
-  askGemini: geminiClient({
-    apiKey: () => env("GEMINI_API_KEY"),
-    models,
-    // minimal | low | medium | high
-    thinkingLevel: Deno.env.get("GEMINI_THINKING") ?? "low",
-  }),
+  askGemini: geminiClient(gemini),
+  streamGemini: geminiStreamClient(gemini),
   searchJobs: jsearchClient({ apiKey: () => env("JSEARCH_API_KEY") }),
   ownerPassphrase: () => env("OWNER_PASSPHRASE"),
   jsearchConfigured: () => env("JSEARCH_API_KEY") !== "",
