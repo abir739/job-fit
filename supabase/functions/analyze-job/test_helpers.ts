@@ -5,6 +5,7 @@ import type { Deps } from "./app.ts";
 import type { AskGemini, AskOptions } from "./gemini.ts";
 import { json } from "./http.ts";
 import type { FoundJob, SearchJobs } from "./jsearch.ts";
+import type { TakeToken } from "./ratelimit.ts";
 
 export const PASSPHRASE = "correct horse battery staple";
 
@@ -102,6 +103,24 @@ export function job(title: string, company: string): FoundJob {
   };
 }
 
+/**
+ * An in-memory take_token with the same rules as the SQL function (windows
+ * never end here). `down` makes every call fail, like an unreachable database.
+ */
+export function fakeTokens(down = false) {
+  const used = new Map<string, number>();
+  const calls: { bucket: string; max: number; cost: number }[] = [];
+  const takeToken: TakeToken = (bucket, max, _windowSeconds, cost = 1) => {
+    calls.push({ bucket, max, cost });
+    if (down) return Promise.reject(new Error("database unreachable"));
+    const now = used.get(bucket) ?? 0;
+    if (now + Math.max(cost, 1) > max) return Promise.resolve(60);
+    used.set(bucket, now + cost);
+    return Promise.resolve(0);
+  };
+  return { takeToken, used, calls };
+}
+
 export function deps(overrides: Partial<Deps> = {}): Deps {
   return {
     db: fakeDb().db,
@@ -109,6 +128,8 @@ export function deps(overrides: Partial<Deps> = {}): Deps {
     searchJobs: fakeSearch().searchJobs,
     ownerPassphrase: () => PASSPHRASE,
     jsearchConfigured: () => true,
+    takeToken: fakeTokens().takeToken,
+    dailyLimits: () => ({ ai: 1000, searches: 1000 }),
     writeLog: () => {}, // quiet tests; log_test.ts captures the lines
     ...overrides,
   };

@@ -7,12 +7,21 @@
 // optional GEMINI_MODEL, GEMINI_FALLBACK_MODELS (comma-separated), GEMINI_THINKING.
 // JSEARCH_API_KEY: RapidAPI key for JSearch (job search).
 // OWNER_PASSPHRASE: required on every request (header x-owner-key), else 401.
+// Optional AI_DAILY_LIMIT (default 150 Gemini calls a day) and
+// JSEARCH_DAILY_LIMIT (default 20 searches a day). Counts are kept in the
+// rate_limits table (supabase/migrations).
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./app.ts";
 import { geminiClient } from "./gemini.ts";
 import { jsearchClient } from "./jsearch.ts";
+import {
+  dbTakeToken,
+  DEFAULT_AI_PER_DAY,
+  DEFAULT_SEARCHES_PER_DAY,
+  limitFrom,
+} from "./ratelimit.ts";
 
 const env = (name: string) => Deno.env.get(name) ?? "";
 
@@ -25,9 +34,11 @@ const models = [
     .filter(Boolean),
 ];
 
+// Service key bypasses Row Level Security (tables are closed to the browser).
+const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
+
 const deps = {
-  // Service key bypasses Row Level Security (tables are closed to the browser).
-  db: createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY")),
+  db,
   askGemini: geminiClient({
     apiKey: () => env("GEMINI_API_KEY"),
     models,
@@ -37,6 +48,14 @@ const deps = {
   searchJobs: jsearchClient({ apiKey: () => env("JSEARCH_API_KEY") }),
   ownerPassphrase: () => env("OWNER_PASSPHRASE"),
   jsearchConfigured: () => env("JSEARCH_API_KEY") !== "",
+  takeToken: dbTakeToken(db),
+  dailyLimits: () => ({
+    ai: limitFrom(Deno.env.get("AI_DAILY_LIMIT"), DEFAULT_AI_PER_DAY),
+    searches: limitFrom(
+      Deno.env.get("JSEARCH_DAILY_LIMIT"),
+      DEFAULT_SEARCHES_PER_DAY,
+    ),
+  }),
 };
 
 Deno.serve((req) => handle(deps, req));

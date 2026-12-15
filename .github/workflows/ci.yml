@@ -138,3 +138,38 @@ jobs:
             echo "::error::Edge Function line coverage ${total:-?} % is below ${MIN} %"
             exit 1
           fi
+
+  # The SQL migrations on a real Postgres: they apply on an empty database,
+  # apply again without error, and the rate-limit function keeps its rules.
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v7
+
+      # Roles that Supabase creates; the migrations grant to them.
+      - name: Supabase roles
+        run: psql -v ON_ERROR_STOP=1 -c "create role anon; create role authenticated; create role service_role;"
+
+      - name: Apply migrations (twice)
+        run: |
+          for run in 1 2; do
+            for f in supabase/migrations/*.sql; do
+              psql -v ON_ERROR_STOP=1 -q -f "$f"
+            done
+          done
+
+      - name: Rate limit checks
+        run: psql -v ON_ERROR_STOP=1 -q -At -f supabase/tests/rate_limits_test.sql

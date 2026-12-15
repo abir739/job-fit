@@ -51,11 +51,19 @@ class OwnerController extends Notifier<String?> {
       throw AnalyzerException('Could not reach the server.');
     }
     if (res.statusCode == 401) throw AnalyzerException('Wrong passphrase.');
+    if (res.statusCode == 429) throw AnalyzerException(_tooManyTries(res));
     if (res.statusCode != 200) {
       throw AnalyzerException('Server error (${res.statusCode}).');
     }
     ref.read(passphraseStoreProvider).write(passphrase);
     state = passphrase;
+  }
+
+  /// The server blocks an address after 10 wrong passphrases (15 minutes).
+  static String _tooManyTries(http.Response res) {
+    final seconds = int.tryParse(res.headers['retry-after'] ?? '');
+    final wait = seconds == null ? 'later' : 'in ${(seconds / 60).ceil()} min';
+    return 'Too many wrong tries. Try again $wait.';
   }
 
   void logout() {

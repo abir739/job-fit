@@ -43,6 +43,7 @@ Flutter web app ──► Supabase Edge Function ──► Gemini API
 - **The decision is plain code.** The score and verdict are computed in pure Dart with fixed rules, so the same facts always give the same answer, and the rules are unit tested.
 - **Private data stays on the server.** The CV and the evaluation rules live in a locked database table that only the Edge Function can read. The AI key is a server secret, never shipped to the browser.
 - **The server is owner-only.** Every request must carry my passphrase, checked on the server against a secret (constant-time compare); anything else gets 401. Without a passphrase the app never calls the server, so visitors cannot spend my AI quota or read my history.
+- **Limits against abuse.** 10 wrong passphrases from one address block it for 15 minutes. Gemini and job search calls have daily caps, counted in Postgres. Bodies over 64 KB are refused, and the AI's answer is checked field by field before it is saved.
 - **Resilient AI calls.** If a model fails, the next one is tried at once; if it is just slow, a second model is started in parallel and the first answer wins (a "hedged request").
 - **Errors are monitored, not the user.** Crashes on web and Android go to Sentry with readable stack traces. A filter strips every request body and header first, so no job text, CV or passphrase ever leaves the device.
 - **Job search in two steps.** A job API returns real, open ads; the AI then ranks them against my rules. The AI never invents postings or links.
@@ -85,7 +86,8 @@ lib/
   ui/             pages and widgets
 supabase/
   functions/analyze-job/   Edge Function and its Deno tests
-  setup.sql                tables and permissions
+  migrations/              tables, permissions, rate limits (supabase db push)
+  tests/                   SQL checks run by CI on a real Postgres
 test/             unit, widget and golden tests
 integration_test/ end-to-end test in a real browser
 tool/             coverage gate used by CI

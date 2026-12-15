@@ -59,6 +59,31 @@ void main() {
     expect(store.read(), isNull);
   });
 
+  test('blocked after too many wrong tries → says when to try again', () async {
+    for (final (headers, message) in [
+      ({'retry-after': '600'}, 'Too many wrong tries. Try again in 10 min.'),
+      ({'retry-after': '61'}, 'Too many wrong tries. Try again in 2 min.'),
+      (<String, String>{}, 'Too many wrong tries. Try again later.'),
+    ]) {
+      final store = MemoryPassphraseStore();
+      final c = ProviderContainer(
+        overrides: [
+          serverConfiguredProvider.overrideWithValue(true),
+          httpClientProvider.overrideWithValue(
+            MockClient((_) async => http.Response('{}', 429, headers: headers)),
+          ),
+          passphraseStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(c.dispose);
+      await expectLater(
+        c.read(ownerProvider.notifier).login(_right),
+        throwsA(predicate((e) => '$e' == message)),
+      );
+      expect(store.read(), isNull);
+    }
+  });
+
   test(
     'right passphrase → saved, real server used, sent on every request',
     () async {
