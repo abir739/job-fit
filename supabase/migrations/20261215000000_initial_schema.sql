@@ -1,6 +1,8 @@
--- Job Fit: private settings table (paste into Supabase → SQL Editor → Run).
--- Holds my profile and evaluation rules. Structure only: no data in this file.
+-- Job Fit: tables and permissions (was supabase/setup.sql).
+-- Apply with: supabase db push  (or paste into Supabase → SQL Editor → Run).
+-- Safe to run again: every statement checks what already exists.
 
+-- private_settings holds my profile and evaluation rules. Structure only: no data here.
 create table if not exists public.private_settings (
   key   text primary key,
   value text not null

@@ -19,6 +19,14 @@ import {
   uniqueJobs,
 } from "./jsearch.ts";
 import { COVER_LETTER_NOTE, OUTPUT_NOTE, RANK_NOTE } from "./prompts.ts";
+import {
+  AUTH_FAILS_ALL,
+  AUTH_FAILS_PER_IP,
+  clientId,
+  DAY,
+  type TakeToken,
+  tooMany,
+} from "./ratelimit.ts";
 import { JOB_STATUSES, RANK_SCHEMA, RESPONSE_SCHEMA } from "./schema.ts";
 import { type Analysis, validateAnalysis } from "./validate.ts";
 
@@ -32,6 +40,10 @@ export type Deps = {
   ownerPassphrase: () => string;
   /** False when the JSearch key is not set. */
   jsearchConfigured: () => boolean;
+  /** Rate-limit counter (Postgres take_token; tests use a fake). */
+  takeToken: TakeToken;
+  /** Daily caps on calls to Gemini and JSearch (read on every request). */
+  dailyLimits: () => { ai: number; searches: number };
   /** Where log lines go (console.log by default; tests capture them). */
   writeLog?: (line: string) => void;
 };
@@ -53,6 +65,42 @@ const ai = (ctx: Ctx) => ({
     ctx.info.aiMs = ms;
   },
 });
+
+/**
+ * Takes tokens from a rate-limit bucket: seconds to wait, 0 = go on.
+ * If the counter cannot be reached, the request goes on (logged as an error):
+ * a database hiccup should not lock the owner out.
+ */
+async function wait(
+  ctx: Ctx,
+  bucket: string,
+  limit: { max: number; windowSeconds: number },
+  cost = 1,
+): Promise<number> {
+  try {
+    return await ctx.takeToken(bucket, limit.max, limit.windowSeconds, cost);
+  } catch (e) {
+    ctx.log("error", "rate_limit_unavailable", {
+      bucket: bucket.split(":")[0],
+      error: errorText(e),
+    });
+    return 0;
+  }
+}
+
+/** askGemini, refused with 429 once the daily AI cap is reached. */
+function cappedAi(ctx: Ctx): AskGemini {
+  const ask = ctx.askGemini;
+  return async (system, user, config, options) => {
+    const max = ctx.dailyLimits().ai;
+    const seconds = await wait(ctx, "ai:day", { max, windowSeconds: DAY });
+    if (seconds > 0) {
+      ctx.log("warn", "ai_daily_limit", { max });
+      return tooMany(`Daily AI limit reached (${max} calls)`, seconds);
+    }
+    return ask(system, user, config, options);
+  };
+}
 
 async function writeCoverLetter(deps: Ctx, id: unknown): Promise<Response> {
   if (!Number.isInteger(id)) return json({ error: "Invalid id" }, 400);
@@ -102,6 +150,18 @@ async function findJobs(deps: Ctx, where: unknown): Promise<Response> {
       "remote flutter developer",
       undefined,
     ]];
+
+  const max = deps.dailyLimits().searches;
+  const seconds = await wait(
+    deps,
+    "jsearch:day",
+    { max, windowSeconds: DAY },
+    searches.length,
+  );
+  if (seconds > 0) {
+    deps.log("warn", "search_daily_limit", { max });
+    return tooMany(`Daily job search limit reached (${max})`, seconds);
+  }
 
   let found: FoundJob[] = [];
   let lastError: unknown;
@@ -287,6 +347,7 @@ export async function handle(deps: Deps, req: Request): Promise<Response> {
   const started = Date.now();
   const log = jsonLog({ requestId: crypto.randomUUID() }, deps.writeLog);
   const ctx: Ctx = { ...deps, log, info: { route: req.method.toLowerCase() } };
+  ctx.askGemini = cappedAi(ctx);
   const res = await route(ctx, req);
 
   // One line per request: what was asked, how it ended, how long it took.
@@ -300,9 +361,22 @@ export async function handle(deps: Deps, req: Request): Promise<Response> {
 }
 
 async function route(ctx: Ctx, req: Request): Promise<Response> {
+  // Wrong passphrases: 10 per address per 15 min, 50 in all per hour.
+  // Checked before the passphrase, so a blocked caller learns nothing.
+  const mine = `auth_fail:${await clientId(req)}`;
+  const blocked = Math.max(
+    await wait(ctx, mine, AUTH_FAILS_PER_IP, 0),
+    await wait(ctx, "auth_fail:all", AUTH_FAILS_ALL, 0),
+  );
+  if (blocked > 0) {
+    ctx.info.route = "auth";
+    return tooMany("Too many wrong passphrases. Try again later.", blocked);
+  }
   const given = req.headers.get("x-owner-key") ?? "";
   if (!(await isOwner(given, ctx.ownerPassphrase()))) {
     ctx.info.route = "auth";
+    await wait(ctx, mine, AUTH_FAILS_PER_IP);
+    await wait(ctx, "auth_fail:all", AUTH_FAILS_ALL);
     return json({ error: "Wrong or missing passphrase" }, 401);
   }
 
