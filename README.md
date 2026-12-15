@@ -54,7 +54,7 @@ Every pull request runs these on GitHub Actions; a push to `main` runs them agai
 - **Edge Function tests (Deno):** every server route, with fake Gemini, job API and database, including model fallback and hedged requests.
 - **Integration test:** the compiled app in headless Chrome, from owner login to score and verdict.
 - **Golden tests:** pixel comparison of two screens, on Linux CI.
-- **Gates:** format, analyze, lint, 85 % Dart coverage, and a minimum for the Edge Function.
+- **Gates:** format, analyze, lint, 85 % Dart coverage, 95 % Edge Function coverage.
 
 Details and commands: [docs/TESTING.md](docs/TESTING.md).
 

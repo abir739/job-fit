@@ -123,10 +123,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Fails under the minimum line coverage ("All files" row, last column).
+      # Fails under 95 % line coverage (97.4 % when set). "All files" row, last column.
       - name: Coverage gate
         env:
-          MIN: "80"
+          MIN: "95"
         run: |
           total=$(grep 'All files' deno-coverage.txt | grep -oE '[0-9]+(\.[0-9]+)?' | tail -1)
           echo "::notice title=Edge Function coverage::${total:-?} % of lines (minimum ${MIN} %)"
