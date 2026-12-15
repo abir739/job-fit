@@ -38,7 +38,7 @@ The counters live in Postgres (`take_token`, a `security definer` function only 
 
 ## Supply chain
 
-GitHub Actions are pinned by commit SHA. Dependabot proposes weekly updates for the actions and the Dart packages, and CI must pass before any merge.
+GitHub Actions are pinned by commit SHA. Dependabot proposes weekly updates for the actions, and CI must pass before any merge. Dart package updates are checked by hand for now: Dependabot resolves them with the newest Flutter, which does not match the Flutter version pinned here.
 
 ## Database
 
