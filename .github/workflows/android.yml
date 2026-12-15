@@ -57,15 +57,37 @@ jobs:
             echo "keyPassword=$KEY_PASSWORD"
           } > android/key.properties
 
-      # Same server settings as the web build; empty (forks) → demo mode.
+      - name: Release name
+        run: echo "SENTRY_RELEASE=job_fit@$(grep '^version:' pubspec.yaml | cut -d' ' -f2)" >> "$GITHUB_ENV"
+
+      # Same server settings as the web build; empty (forks) → demo mode,
+      # no SENTRY_DSN → no Sentry. Debug symbols stay out of the APK.
       - name: Build APK
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           JOB_FUNCTION: ${{ secrets.JOB_FUNCTION }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: >
           flutter build apk --release
+          --split-debug-info=build/debug-info
           --dart-define=SUPABASE_URL="$SUPABASE_URL"
           --dart-define=JOB_FUNCTION="$JOB_FUNCTION"
+          --dart-define=SENTRY_DSN="$SENTRY_DSN"
+          --dart-define=SENTRY_RELEASE="$SENTRY_RELEASE"
+
+      # Readable Android stack traces in Sentry (main and tags only).
+      - name: Upload debug symbols to Sentry
+        if: github.event_name != 'pull_request'
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "No SENTRY_AUTH_TOKEN secret: debug symbols not uploaded."
+          else
+            dart run sentry_dart_plugin --sentry-define=upload_source_maps=false
+          fi
 
       - name: Name the APK
         run: mv build/app/outputs/flutter-apk/app-release.apk job-fit.apk

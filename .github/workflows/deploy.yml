@@ -35,12 +35,38 @@ jobs:
 
       - run: flutter pub get
 
+      # Sentry release name, e.g. job_fit@0.1.0+1 (the app and the uploaded
+      # source maps must use the same one).
+      - name: Release name
+        run: echo "SENTRY_RELEASE=job_fit@$(grep '^version:' pubspec.yaml | cut -d' ' -f2)" >> "$GITHUB_ENV"
+
+      # SENTRY_DSN empty → the app runs without Sentry.
       - name: Build web app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          JOB_FUNCTION: ${{ secrets.JOB_FUNCTION }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: >
-          flutter build web --release
+          flutter build web --release --source-maps
           --base-href "/${{ github.event.repository.name }}/"
-          --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
-          --dart-define=JOB_FUNCTION=${{ secrets.JOB_FUNCTION }}
+          --dart-define=SUPABASE_URL="$SUPABASE_URL"
+          --dart-define=JOB_FUNCTION="$JOB_FUNCTION"
+          --dart-define=SENTRY_DSN="$SENTRY_DSN"
+          --dart-define=SENTRY_RELEASE="$SENTRY_RELEASE"
+
+      # Readable stack traces: source maps go to Sentry, not to the site.
+      - name: Upload source maps to Sentry
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "No SENTRY_AUTH_TOKEN secret: source maps not uploaded."
+          else
+            dart run sentry_dart_plugin --sentry-define=url_prefix="~/${{ github.event.repository.name }}/"
+          fi
+          find build/web -name '*.map' -delete
 
       - uses: actions/upload-pages-artifact@v5
         with:
