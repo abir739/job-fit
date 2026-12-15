@@ -20,6 +20,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./app.ts";
 import { parseOrigins } from "./http.ts";
 import {
+  DEFAULT_FALLBACK_MODELS,
+  DEFAULT_MODEL,
   geminiClient,
   geminiStreamClient,
   geminiTurnClient,
@@ -36,8 +38,8 @@ const env = (name: string) => Deno.env.get(name) ?? "";
 
 // Tried in order: if a model is busy (503/429) or unknown (404), the next one is used.
 const models = [
-  Deno.env.get("GEMINI_MODEL") ?? "gemini-3.8-flash",
-  ...(Deno.env.get("GEMINI_FALLBACK_MODELS") ?? "gemini-3.5-flash-lite")
+  Deno.env.get("GEMINI_MODEL") ?? DEFAULT_MODEL,
+  ...(Deno.env.get("GEMINI_FALLBACK_MODELS") ?? DEFAULT_FALLBACK_MODELS)
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean),
