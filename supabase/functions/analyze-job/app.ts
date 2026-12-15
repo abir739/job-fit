@@ -285,7 +285,8 @@ async function analyzeJob(deps: Ctx, jobTextValue: unknown): Promise<Response> {
   // Save to history. A failed save must not lose the answer.
   const { data: saved, error: saveError } = await deps.db
     .from("job_history")
-    .insert({ job_text: jobText, analysis })
+    // The model whose (checked) answer this is: the last one that answered.
+    .insert({ job_text: jobText, analysis, model: deps.info.model ?? null })
     .select("id")
     .single();
   if (saveError) {
