@@ -1,0 +1,12 @@
+{
+  "id": "06-skip-region",
+  "about": "Remote, US residents only",
+  "expected": {
+    "verdict": "skip",
+    "blockers": [
+      "remoteRegionExcluded"
+    ]
+  },
+  "label": "draft",
+  "job": "Flutter Developer — Coastline Insurance (Remote, US only)\nWork on our customer app for claims and policies.\nYou have: 3+ years of Flutter; Riverpod; testing.\nRemote, but you must live in the United States (we can only employ US residents)."
+}

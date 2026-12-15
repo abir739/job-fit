@@ -24,8 +24,8 @@ import {
   uniqueJobs,
 } from "./jsearch.ts";
 import {
+  analysisPrompt,
   COVER_LETTER_NOTE,
-  OUTPUT_NOTE,
   RANK_NOTE,
   SEARCH_NOTE,
 } from "./prompts.ts";
@@ -456,8 +456,7 @@ async function analyzeJob(deps: Ctx, jobTextValue: unknown): Promise<Response> {
 
   const analysis = await askForAnalysis(
     deps,
-    `${settings.instructions}\n\n# profile.md\n${settings.profile}\n${OUTPUT_NOTE}`,
-    `Job description:\n"""\n${jobText}\n"""`,
+    ...analysisPrompt(settings.instructions, settings.profile, jobText),
   );
   if (analysis instanceof Response) return analysis;
 

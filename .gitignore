@@ -50,3 +50,6 @@ private/
 
 # Golden test diff images
 test/golden/failures/
+
+# Live eval output (evals/run.ts)
+evals/out/

@@ -1,0 +1,12 @@
+{
+  "id": "03-skip-too-senior",
+  "about": "Principal title, 10+ years, manages a team",
+  "expected": {
+    "verdict": "skip",
+    "blockers": [
+      "tooSenior"
+    ]
+  },
+  "label": "draft",
+  "job": "Principal Mobile Architect — Fintra Bank (Remote, EMEA)\nLead our mobile platform and manage a team of 8 mobile engineers.\nYou have: 10+ years of mobile development, including Flutter; experience setting technical strategy; people management.\nRemote within EMEA."
+}

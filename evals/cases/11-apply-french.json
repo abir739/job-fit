@@ -1,0 +1,10 @@
+{
+  "id": "11-apply-french",
+  "about": "French ad, remote open internationally",
+  "expected": {
+    "verdict": "apply",
+    "blockers": []
+  },
+  "label": "draft",
+  "job": "Développeur Flutter (H/F) — Atelier Numérique (télétravail complet)\nVous rejoignez l'équipe qui construit notre application de réservation.\nProfil recherché : 3 ans d'expérience minimum en Flutter et Dart ; Riverpod ou Bloc ; API REST ; tests unitaires.\nUn plus : Firebase.\nPoste en télétravail complet, ouvert aux candidats de tous pays."
+}

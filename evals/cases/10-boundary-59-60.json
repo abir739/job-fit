@@ -1,0 +1,10 @@
+{
+  "id": "10-boundary-59-60",
+  "about": "Some musts partial: score near the APPLY line",
+  "expected": {
+    "verdict": "applyWithCaution",
+    "blockers": []
+  },
+  "label": "draft",
+  "job": "Flutter Developer — Quarry Maps (Remote, EMEA)\nBuild our offline-first mapping app.\nYou have: 5+ years of mobile development; Flutter; Kotlin for Android platform code; GraphQL; Mapbox SDK.\nNice to have: Swift; experience with GIS data.\nRemote within EMEA."
+}

@@ -1,0 +1,12 @@
+{
+  "id": "04-skip-location",
+  "about": "On-site in Germany, no relocation",
+  "expected": {
+    "verdict": "skip",
+    "blockers": [
+      "locationNotAllowed"
+    ]
+  },
+  "label": "draft",
+  "job": "Flutter Developer — Autohaus Digital GmbH (Munich, Germany, on-site)\nJoin our team in Munich to build the app for our car dealerships.\nYou have: 3+ years of Flutter; Bloc; REST APIs. English is our working language.\nOn-site in Munich, 5 days a week."
+}

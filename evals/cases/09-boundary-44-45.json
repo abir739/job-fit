@@ -1,0 +1,10 @@
+{
+  "id": "09-boundary-44-45",
+  "about": "Half the musts missing: score near the SKIP line",
+  "expected": {
+    "verdict": "skip",
+    "blockers": []
+  },
+  "label": "draft",
+  "job": "Mobile Developer — Orbit Fitness (Remote, worldwide)\nWe have a Flutter app and native widgets on each platform.\nYou have: Flutter; Kotlin with Jetpack Compose; Swift and SwiftUI; GraphQL; 5+ years of mobile development.\nNice to have: Apple Watch and Wear OS apps.\nRemote, worldwide."
+}

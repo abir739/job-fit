@@ -57,6 +57,11 @@ function list(v: unknown, field: string, max: number): unknown[] {
   return v;
 }
 
+/** Allowed values (the same as in schema.json; schema_test.ts checks it). */
+export const REQUIREMENT_TYPES = ["must", "nice"] as const;
+export const MATCHES = ["strong", "partial", "missing"] as const;
+export const ELIGIBILITIES = ["yes", "unknown"] as const;
+
 /** The analysis with known fields only (strings trimmed), or why it is invalid. */
 export function validateAnalysis(value: unknown): Checked {
   try {
@@ -66,12 +71,8 @@ export function validateAnalysis(value: unknown): Checked {
         if (!isObject(r)) throw new Invalid(`requirements[${i}] is not an object`);
         return {
           name: text(r.name, `requirements[${i}].name`, 200),
-          type: oneOf(r.type, `requirements[${i}].type`, ["must", "nice"] as const),
-          match: oneOf(r.match, `requirements[${i}].match`, [
-            "strong",
-            "partial",
-            "missing",
-          ] as const),
+          type: oneOf(r.type, `requirements[${i}].type`, REQUIREMENT_TYPES),
+          match: oneOf(r.match, `requirements[${i}].match`, MATCHES),
           evidence: text(r.evidence, `requirements[${i}].evidence`, 500, false),
         };
       },
@@ -90,10 +91,7 @@ export function validateAnalysis(value: unknown): Checked {
             ),
           ),
         ],
-        eligibility: oneOf(value.eligibility, "eligibility", [
-          "yes",
-          "unknown",
-        ] as const),
+        eligibility: oneOf(value.eligibility, "eligibility", ELIGIBILITIES),
         reasons: list(value.reasons, "reasons", 10).map((r, i) =>
           text(r, `reasons[${i}]`, 500)
         ),

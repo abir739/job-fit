@@ -56,6 +56,7 @@ Every pull request runs these on GitHub Actions; a push to `main` runs them agai
 - **Unit and widget tests:** the score rules at every boundary, strict parsing of the AI answer, every screen's main flow.
 - **Edge Function tests (Deno):** every server route, with fake Gemini, job API and database, including model fallback and hedged requests.
 - **Integration test:** the compiled app from owner login to score and verdict, in headless Chrome on every push and on an Android emulator on main and nightly.
+- **Eval suite:** 20 synthetic job ads with labelled verdicts. Offline checks on every PR; the real model weekly, measuring schema validity, verdict accuracy and run-to-run stability. See [evals/](evals/README.md).
 - **Golden tests:** pixel comparison of two screens, on Linux CI.
 - **Gates:** format, analyze, lint, 85 % Dart coverage, 95 % Edge Function coverage.
 

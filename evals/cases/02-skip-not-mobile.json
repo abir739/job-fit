@@ -1,0 +1,12 @@
+{
+  "id": "02-skip-not-mobile",
+  "about": "Backend role",
+  "expected": {
+    "verdict": "skip",
+    "blockers": [
+      "notMobileRole"
+    ]
+  },
+  "label": "draft",
+  "job": "Backend Engineer (Node.js) — Parcelio (Remote, worldwide)\nDesign and run the APIs behind our logistics platform.\nYou have: 4+ years of Node.js and TypeScript; PostgreSQL; AWS; event-driven systems with Kafka.\nRemote from anywhere."
+}

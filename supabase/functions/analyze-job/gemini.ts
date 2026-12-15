@@ -3,6 +3,10 @@
 import { json } from "./http.ts";
 import { jsonLog, type Log } from "./log.ts";
 
+/** Models used when the secrets don't name any (index.ts, evals/run.ts). */
+export const DEFAULT_MODEL = "gemini-3.8-flash";
+export const DEFAULT_FALLBACK_MODELS = "gemini-3.5-flash-lite";
+
 // Tried in order: if a model is busy (503/429) or unknown (404), the next one is used.
 export const RETRY_STATUSES = [400, 404, 429, 500, 503];
 // A busy model can hang: give up on it after this.

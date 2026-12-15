@@ -1,0 +1,10 @@
+{
+  "id": "17-apply-relocation",
+  "about": "Germany on-site with visa sponsorship and relocation",
+  "expected": {
+    "verdict": "apply",
+    "blockers": []
+  },
+  "label": "draft",
+  "job": "Flutter Engineer — Haferflocken GmbH (Berlin, on-site)\nBuild our Flutter app for oat-milk subscriptions.\nYou have: 3+ years of Flutter; Riverpod; REST; unit tests. English is our working language.\nWe sponsor work visas and pay for your relocation to Berlin."
+}

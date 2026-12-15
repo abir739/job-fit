@@ -104,14 +104,18 @@ jobs:
           deno-version: v2.x
 
       - name: Lint
-        run: deno lint supabase/functions
+        run: deno lint supabase/functions evals
 
       - name: Type check
-        run: deno check supabase/functions/analyze-job/index.ts
+        run: deno check supabase/functions/analyze-job/index.ts evals/run.ts
 
       # No permissions needed: Gemini, JSearch and the database are fakes.
       - name: Test
         run: deno test --coverage=coverage/deno supabase/functions
+
+      # Recorded model answers still pass the validator (no AI call).
+      - name: Offline eval
+        run: deno test --allow-read=evals evals
 
       # Coverage of the modules the tests load (index.ts only wires them up).
       - name: Coverage report
