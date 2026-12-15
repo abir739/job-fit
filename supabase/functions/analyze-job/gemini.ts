@@ -31,6 +31,8 @@ export type AskOptions = {
   log?: Log;
   /** Called once, with the model whose answer was used and its time. */
   onAnswer?: (model: string, ms: number) => void;
+  /** Models not to use this time (e.g. one that just gave a bad answer). */
+  exclude?: string[];
 };
 
 type Answer = { text: string; model: string; ms: number };
@@ -99,7 +101,6 @@ async function callModel(
 // hedgeAfterMs, also starts the next one. The first answer wins, the others
 // are cancelled. Returns the text, or an error Response.
 export function geminiClient(settings: GeminiSettings): AskGemini {
-  const models = settings.models;
   return (
     systemPrompt,
     userText,
@@ -110,8 +111,12 @@ export function geminiClient(settings: GeminiSettings): AskGemini {
       hedgeAfterMs = HEDGE_AFTER_MS,
       log = settings.log ?? jsonLog(),
       onAnswer,
+      exclude = [],
     } = {},
   ) => {
+    // With every model excluded, try them all again rather than give up.
+    const allowed = settings.models.filter((m) => !exclude.includes(m));
+    const models = allowed.length > 0 ? allowed : settings.models;
     const requestBody = JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [{ role: "user", parts: [{ text: userText }] }],
