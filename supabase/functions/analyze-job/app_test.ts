@@ -218,7 +218,7 @@ Deno.test("new job → AI gets rules + profile + job, answer saved, history id r
 
   const insert = queries.find((q) => methods(q).includes("insert"));
   assertEquals(argsOf(insert!, "insert"), [
-    { job_text: "We hire a Flutter developer.", analysis },
+    { job_text: "We hire a Flutter developer.", analysis, model: "fake-model" },
   ]);
 });
 
@@ -298,7 +298,9 @@ Deno.test("bad AI answer → retried without that model; the good answer is save
   assertEquals(gemini.calls[0].options?.exclude, []);
   assertEquals(gemini.calls[1].options?.exclude, ["fake-model"]);
   const insert = queries.find((q) => methods(q).includes("insert"));
-  assertEquals(argsOf(insert!, "insert"), [{ job_text: "a job", analysis }]);
+  assertEquals(argsOf(insert!, "insert"), [
+    { job_text: "a job", analysis, model: "fake-model" },
+  ]);
 });
 
 Deno.test("AI busy → its error is passed on", async () => {
