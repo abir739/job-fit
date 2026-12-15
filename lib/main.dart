@@ -1,10 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'owner/device_store.dart';
+import 'owner/owner.dart';
 import 'ui/home_page.dart';
 
-void main() {
-  runApp(const ProviderScope(child: MainApp()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // The saved passphrase is read once, before the first frame.
+  final store = await devicePassphraseStore();
+  runApp(
+    ProviderScope(
+      overrides: [passphraseStoreProvider.overrideWithValue(store)],
+      child: const MainApp(),
+    ),
+  );
 }
 
 /// The app's look (shared with the golden tests).

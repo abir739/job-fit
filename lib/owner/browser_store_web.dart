@@ -3,7 +3,7 @@ import 'dart:js_interop';
 import 'passphrase_store.dart';
 
 /// The browser's localStorage: the passphrase survives reloads on this device.
-PassphraseStore browserPassphraseStore() => _LocalStorageStore();
+Future<PassphraseStore> devicePassphraseStore() async => _LocalStorageStore();
 
 extension type _Storage._(JSObject _) implements JSObject {
   external JSString? getItem(JSString key);
