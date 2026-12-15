@@ -45,7 +45,7 @@ Flutter web app ──► Supabase Edge Function ──► Gemini API
 - **The server is owner-only.** Every request must carry my passphrase, checked on the server against a secret (constant-time compare); anything else gets 401. Without a passphrase the app never calls the server, so visitors cannot spend my AI quota or read my history.
 - **Limits against abuse.** 10 wrong passphrases from one address block it for 15 minutes. Gemini and job search calls have daily caps, counted in Postgres. Only my site may call it from a browser (CORS allowlist). Bodies over 64 KB are refused, and the AI's answer is checked field by field before it is saved.
   Details and trade-offs: [docs/SECURITY.md](docs/SECURITY.md).
-- **Resilient AI calls.** If a model fails, the next one is tried at once; if it is just slow, a second model is started in parallel and the first answer wins (a "hedged request").
+- **Resilient AI calls.** If a model fails, the next one is tried at once; if it is just slow, a second model is started in parallel and the first answer wins (a "hedged request"). The cover letter streams in as the AI writes it, with a Stop button; it is saved only when complete.
 - **Errors are monitored, not the user.** Crashes on web and Android go to Sentry with readable stack traces. A filter strips every request body and header first, so no job text, CV or passphrase ever leaves the device.
 - **Job search in two steps.** A job API returns real, open ads; the AI then ranks them against my rules. The AI never invents postings or links.
 

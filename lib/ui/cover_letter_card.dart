@@ -3,10 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../cover_letter/cover_letter.dart';
-import '../history/history.dart';
 
-/// "Write cover letter" button; then the letter with a Copy button.
-class CoverLetterCard extends ConsumerStatefulWidget {
+/// "Write cover letter" button; then the letter as the AI writes it (with
+/// Stop), and once done, Rewrite and Copy.
+class CoverLetterCard extends ConsumerWidget {
   const CoverLetterCard({
     super.key,
     required this.historyId,
@@ -16,37 +16,9 @@ class CoverLetterCard extends ConsumerStatefulWidget {
   final int historyId;
   final String? initialLetter;
 
-  @override
-  ConsumerState<CoverLetterCard> createState() => _CoverLetterCardState();
-}
-
-class _CoverLetterCardState extends ConsumerState<CoverLetterCard> {
-  late String? _letter = widget.initialLetter;
-  bool _loading = false;
-  String? _error;
-
-  Future<void> _write() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final letter = await ref
-          .read(coverLetterWriterProvider)
-          .write(widget.historyId);
-      if (!mounted) return;
-      setState(() => _letter = letter);
-      ref.invalidate(historyProvider); // the server saved it with the job
-    } catch (e) {
-      if (mounted) setState(() => _error = '$e');
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: _letter!));
-    if (mounted) {
+  Future<void> _copy(BuildContext context, String letter) async {
+    await Clipboard.setData(ClipboardData(text: letter));
+    if (context.mounted) {
       ScaffoldMessenger.maybeOf(
         context,
       )?.showSnackBar(const SnackBar(content: Text('Cover letter copied')));
@@ -54,9 +26,15 @@ class _CoverLetterCardState extends ConsumerState<CoverLetterCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
-    final letter = _letter;
+    final state = ref.watch(coverLetterProvider(historyId));
+    final controller = ref.read(coverLetterProvider(historyId).notifier);
+    // Before the first Write: the letter saved with the job, if any.
+    final letter = state.started ? state.letter : initialLetter;
+    final writing = state.writing;
+    final message = state.error ?? state.notice;
+    void write() => controller.write(previous: letter);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -77,14 +55,20 @@ class _CoverLetterCardState extends ConsumerState<CoverLetterCard> {
                   style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
-              if (letter != null) ...[
+              if (writing)
                 TextButton.icon(
-                  onPressed: _loading ? null : _write,
+                  onPressed: controller.stop,
+                  icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                  label: const Text('Stop'),
+                )
+              else if (letter != null) ...[
+                TextButton.icon(
+                  onPressed: write,
                   icon: const Icon(Icons.refresh, size: 18),
                   label: const Text('Rewrite'),
                 ),
                 TextButton.icon(
-                  onPressed: _copy,
+                  onPressed: () => _copy(context, letter),
                   icon: const Icon(Icons.copy, size: 18),
                   label: const Text('Copy'),
                 ),
@@ -92,7 +76,7 @@ class _CoverLetterCardState extends ConsumerState<CoverLetterCard> {
             ],
           ),
           const SizedBox(height: 8),
-          if (_loading)
+          if (writing && (letter ?? '').isEmpty)
             const Row(
               children: [
                 SizedBox.square(
@@ -103,22 +87,30 @@ class _CoverLetterCardState extends ConsumerState<CoverLetterCard> {
                 Text('Writing your cover letter…'),
               ],
             )
-          else if (letter != null)
-            SelectableText(letter, style: text.bodyMedium)
-          else
+          else if (letter != null) ...[
+            SelectableText(letter, style: text.bodyMedium),
+            if (writing) ...[
+              const SizedBox(height: 8),
+              const LinearProgressIndicator(minHeight: 2),
+            ],
+          ] else
             Align(
               alignment: Alignment.centerLeft,
               child: FilledButton.tonalIcon(
-                onPressed: _write,
+                onPressed: write,
                 icon: const Icon(Icons.edit),
                 label: const Text('Write cover letter'),
               ),
             ),
-          if (_error != null) ...[
+          if (message != null) ...[
             const SizedBox(height: 8),
             Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              message,
+              style: TextStyle(
+                color: state.error != null
+                    ? Theme.of(context).colorScheme.error
+                    : Colors.grey.shade700,
+              ),
             ),
           ],
         ],

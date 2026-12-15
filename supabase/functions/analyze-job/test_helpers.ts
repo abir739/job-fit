@@ -2,7 +2,12 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import type { Deps } from "./app.ts";
-import type { AskGemini, AskOptions } from "./gemini.ts";
+import type {
+  AskGemini,
+  AskOptions,
+  StreamGemini,
+  TextStream,
+} from "./gemini.ts";
 import { json } from "./http.ts";
 import type { FoundJob, SearchJobs } from "./jsearch.ts";
 import type { TakeToken } from "./ratelimit.ts";
@@ -75,6 +80,40 @@ export function fakeGemini(answers: (string | Response)[] = []) {
   return { askGemini, calls };
 }
 
+/**
+ * A streamed Gemini: each call takes the next queued answer, a list of
+ * pieces (an Error in the list breaks the stream there) or a Response.
+ */
+export function fakeStreamGemini(answers: ((string | Error)[] | Response)[] = []) {
+  const calls: { system: string; user: string; options?: AskOptions }[] = [];
+  const cancelled: boolean[] = [];
+  const streamGemini: StreamGemini = (system, user, _config, options) => {
+    calls.push({ system, user, options });
+    const answer = answers.shift() ??
+      json({ error: "no answer queued in test" }, 502);
+    if (answer instanceof Response) return Promise.resolve(answer);
+    const index = cancelled.push(false) - 1;
+    const [first, ...rest] = answer;
+    options?.onAnswer?.("fake-model", 3);
+    const stream: TextStream = {
+      model: "fake-model",
+      first: typeof first === "string" ? first : "",
+      rest: (async function* () {
+        for (const piece of rest) {
+          if (cancelled[index]) return;
+          if (piece instanceof Error) throw piece;
+          yield piece;
+        }
+      })(),
+      cancel: () => {
+        cancelled[index] = true;
+      },
+    };
+    return Promise.resolve(stream);
+  };
+  return { streamGemini, calls, cancelled };
+}
+
 /** A job search that answers each query with `answer(query, country)`. */
 export function fakeSearch(
   answer: (query: string, country?: string) => FoundJob[] | number = () => [],
@@ -125,6 +164,7 @@ export function deps(overrides: Partial<Deps> = {}): Deps {
   return {
     db: fakeDb().db,
     askGemini: fakeGemini().askGemini,
+    streamGemini: fakeStreamGemini().streamGemini,
     searchJobs: fakeSearch().searchJobs,
     ownerPassphrase: () => PASSPHRASE,
     jsearchConfigured: () => true,

@@ -98,10 +98,93 @@ async function callModel(
 }
 
 // Starts the first model; if it fails, or has not answered after
-// hedgeAfterMs, also starts the next one. The first answer wins, the others
-// are cancelled. Returns the text, or an error Response.
+// hedgeAfterMs, also starts the next one. The first success wins, the other
+// calls are cancelled (each call has its own signal, so the winner keeps
+// running: a stream goes on after it is picked).
+// Resolves with the winner, or a 502 Response once every model failed.
+function hedged<T>(
+  models: string[],
+  start: (model: string, signal: AbortSignal) => Promise<T>,
+  hedgeAfterMs: number,
+): Promise<T | Response> {
+  return new Promise((resolve) => {
+    const calls: AbortController[] = [];
+    // Not number[]: with supabase-js imported, setTimeout has Node's types.
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let next = 0;
+    let running = 0;
+    let finished = false;
+    let lastError: unknown = "timeout";
+
+    const finish = (value: T | Response, winner?: AbortController) => {
+      if (finished) return;
+      finished = true;
+      timers.forEach((t) => clearTimeout(t));
+      // Stop the slower calls.
+      calls.filter((c) => c !== winner).forEach((c) => c.abort());
+      resolve(value);
+    };
+    const busy = () =>
+      json({ error: `AI is busy right now (${lastError})` }, 502);
+
+    const startNext = () => {
+      if (finished) return;
+      if (next >= models.length) {
+        if (running === 0) finish(busy());
+        return;
+      }
+      const model = models[next++];
+      const call = new AbortController();
+      calls.push(call);
+      running++;
+      timers.push(setTimeout(startNext, hedgeAfterMs));
+      start(model, call.signal).then(
+        (value) => finish(value, call),
+        (error) => {
+          running--;
+          lastError = error;
+          // e.g. a bad key: other models would fail the same way.
+          if (typeof error === "number" && !RETRY_STATUSES.includes(error)) {
+            finish(busy());
+          } else {
+            startNext();
+          }
+        },
+      );
+    };
+
+    startNext();
+  });
+}
+
+/** The models to try, and the request body (same for every model). */
+function prepare(
+  settings: GeminiSettings,
+  systemPrompt: string,
+  userText: string,
+  generationConfig: Record<string, unknown>,
+  tools: unknown[] | undefined,
+  exclude: string[],
+) {
+  // With every model excluded, try them all again rather than give up.
+  const allowed = settings.models.filter((m) => !exclude.includes(m));
+  const models = allowed.length > 0 ? allowed : settings.models;
+  const requestBody = JSON.stringify({
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents: [{ role: "user", parts: [{ text: userText }] }],
+    ...(tools ? { tools } : {}),
+    generationConfig: {
+      ...generationConfig,
+      // Less "thinking" = much faster answers.
+      thinkingConfig: { thinkingLevel: settings.thinkingLevel },
+    },
+  });
+  return { models, requestBody };
+}
+
+/** One call, whole answer at once. Returns the text, or an error Response. */
 export function geminiClient(settings: GeminiSettings): AskGemini {
-  return (
+  return async (
     systemPrompt,
     userText,
     generationConfig,
@@ -114,64 +197,198 @@ export function geminiClient(settings: GeminiSettings): AskGemini {
       exclude = [],
     } = {},
   ) => {
-    // With every model excluded, try them all again rather than give up.
-    const allowed = settings.models.filter((m) => !exclude.includes(m));
-    const models = allowed.length > 0 ? allowed : settings.models;
-    const requestBody = JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ role: "user", parts: [{ text: userText }] }],
-      ...(tools ? { tools } : {}),
-      generationConfig: {
-        ...generationConfig,
-        // Less "thinking" = much faster answers.
-        thinkingConfig: { thinkingLevel: settings.thinkingLevel },
+    const { models, requestBody } = prepare(
+      settings,
+      systemPrompt,
+      userText,
+      generationConfig,
+      tools,
+      exclude,
+    );
+    const answer = await hedged(
+      models,
+      (model, signal) =>
+        callModel(settings, model, requestBody, signal, timeoutMs, log),
+      hedgeAfterMs,
+    );
+    if (answer instanceof Response) return answer;
+    onAnswer?.(answer.model, answer.ms);
+    return answer.text;
+  };
+}
+
+// ---------- Streaming ----------
+
+/** Longest a whole streamed answer may take, once it has started. */
+export const STREAM_MAX_MS = 90_000;
+
+/**
+ * A streamed answer, committed to one model: its first piece of text,
+ * then the rest as it arrives. `cancel` stops the call (no more pieces).
+ */
+export type TextStream = {
+  model: string;
+  first: string;
+  rest: AsyncIterable<string>;
+  cancel: () => void;
+};
+
+/** Like AskGemini, but the text comes in pieces as the model writes it. */
+export type StreamGemini = (
+  systemPrompt: string,
+  userText: string,
+  generationConfig: Record<string, unknown>,
+  options?: AskOptions,
+) => Promise<TextStream | Response>;
+
+/** The text pieces of a Gemini SSE stream ("data: {json}" events). */
+export async function* sseTexts(
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<string> {
+  const lines = body.pipeThrough(new TextDecoderStream());
+  let buffer = "";
+  for await (const chunk of lines) {
+    buffer += chunk;
+    let end: number;
+    while ((end = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, end).trim();
+      buffer = buffer.slice(end + 1);
+      if (!line.startsWith("data:")) continue;
+      const text = textOf(JSON.parse(line.slice(5)));
+      if (text) yield text;
+    }
+  }
+  const last = buffer.trim();
+  if (last.startsWith("data:")) {
+    const text = textOf(JSON.parse(last.slice(5)));
+    if (text) yield text;
+  }
+}
+
+// deno-lint-ignore no-explicit-any
+const textOf = (event: any): string =>
+  event?.candidates?.[0]?.content?.parts
+    ?.map((p: { text?: string }) => p.text ?? "")
+    .join("") ?? "";
+
+// Calls one model in streaming mode. Resolves once its first text arrives
+// (within timeoutMs); rejects with the HTTP status or "timeout".
+async function streamModel(
+  settings: GeminiSettings,
+  model: string,
+  requestBody: string,
+  signal: AbortSignal,
+  timeoutMs: number,
+  log: Log,
+): Promise<TextStream & { ms: number }> {
+  const doFetch = settings.fetch ?? fetch;
+  const started = Date.now();
+  const own = new AbortController();
+  const firstTimer = setTimeout(() => own.abort("timeout"), timeoutMs);
+  const fail = (e: unknown): never => {
+    clearTimeout(firstTimer);
+    if (!signal.aborted) {
+      log("warn", "model_timeout", {
+        model,
+        ms: Date.now() - started,
+        error: String(e),
+      });
+    }
+    throw "timeout";
+  };
+
+  let res: Response;
+  try {
+    res = await doFetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": settings.apiKey(),
+        },
+        body: requestBody,
+        signal: AbortSignal.any([
+          signal,
+          own.signal,
+          AbortSignal.timeout(STREAM_MAX_MS),
+        ]),
       },
+    );
+  } catch (e) {
+    return fail(e);
+  }
+  if (!res.ok || !res.body) {
+    clearTimeout(firstTimer);
+    log("warn", "model_error", {
+      model,
+      status: res.status,
+      detail: (await res.text()).slice(0, 300),
     });
+    throw res.status;
+  }
 
-    return new Promise((resolve) => {
-      const cancel = new AbortController();
-      // Not number[]: with supabase-js imported, setTimeout has Node's types.
-      const timers: ReturnType<typeof setTimeout>[] = [];
-      let next = 0;
-      let running = 0;
-      let finished = false;
-      let lastError: unknown = "timeout";
+  const pieces = sseTexts(res.body);
+  let first: IteratorResult<string>;
+  try {
+    first = await pieces.next();
+  } catch (e) {
+    return fail(e);
+  }
+  clearTimeout(firstTimer);
+  if (first.done) {
+    // A stream that ends without any text: an empty answer, not an error.
+    return {
+      model,
+      ms: Date.now() - started,
+      first: "",
+      rest: (async function* () {})(),
+      cancel: () => {},
+    };
+  }
+  return {
+    model,
+    ms: Date.now() - started,
+    first: first.value,
+    rest: { [Symbol.asyncIterator]: () => pieces },
+    cancel: () => own.abort("cancelled"),
+  };
+}
 
-      const finish = (value: Answer | Response) => {
-        if (finished) return;
-        finished = true;
-        timers.forEach((t) => clearTimeout(t));
-        cancel.abort(); // stop the slower calls
-        if (value instanceof Response) return resolve(value);
-        onAnswer?.(value.model, value.ms);
-        resolve(value.text);
-      };
-      const busy = () =>
-        json({ error: `AI is busy right now (${lastError})` }, 502);
-
-      const startNext = () => {
-        if (finished) return;
-        if (next >= models.length) {
-          if (running === 0) finish(busy());
-          return;
-        }
-        const model = models[next++];
-        running++;
-        timers.push(setTimeout(startNext, hedgeAfterMs));
-        callModel(settings, model, requestBody, cancel.signal, timeoutMs, log)
-          .then(finish, (error) => {
-            running--;
-            lastError = error;
-            // e.g. a bad key: other models would fail the same way.
-            if (typeof error === "number" && !RETRY_STATUSES.includes(error)) {
-              finish(busy());
-            } else {
-              startNext();
-            }
-          });
-      };
-
-      startNext();
-    });
+/**
+ * Streamed answer with the same fallback and hedging as geminiClient, until
+ * the first text arrives; after that it stays with that model.
+ */
+export function geminiStreamClient(settings: GeminiSettings): StreamGemini {
+  return async (
+    systemPrompt,
+    userText,
+    generationConfig,
+    {
+      tools,
+      timeoutMs = MODEL_TIMEOUT_MS,
+      hedgeAfterMs = HEDGE_AFTER_MS,
+      log = settings.log ?? jsonLog(),
+      onAnswer,
+      exclude = [],
+    } = {},
+  ) => {
+    const { models, requestBody } = prepare(
+      settings,
+      systemPrompt,
+      userText,
+      generationConfig,
+      tools,
+      exclude,
+    );
+    const stream = await hedged(
+      models,
+      (model, signal) =>
+        streamModel(settings, model, requestBody, signal, timeoutMs, log),
+      hedgeAfterMs,
+    );
+    if (stream instanceof Response) return stream;
+    onAnswer?.(stream.model, stream.ms);
+    return stream;
   };
 }

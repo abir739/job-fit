@@ -3,7 +3,7 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { isOwner } from "./auth.ts";
-import type { AskGemini } from "./gemini.ts";
+import type { AskGemini, StreamGemini, TextStream } from "./gemini.ts";
 import {
   findBySameJob,
   findBySameText,
@@ -35,6 +35,8 @@ export const MAX_JOB_CHARS = 20_000;
 export type Deps = {
   db: SupabaseClient;
   askGemini: AskGemini;
+  /** Gemini, streamed (for the cover letter). */
+  streamGemini: StreamGemini;
   searchJobs: SearchJobs;
   /** Read on every request, so a changed secret is used at once. */
   ownerPassphrase: () => string;
@@ -90,21 +92,27 @@ async function wait(
   }
 }
 
-/** askGemini, refused with 429 once the daily AI cap is reached. */
-function cappedAi(ctx: Ctx): AskGemini {
-  const ask = ctx.askGemini;
-  return async (system, user, config, options) => {
+/** An AI call, refused with 429 once the daily AI cap is reached. */
+function cappedAi<A extends unknown[], R>(
+  ctx: Ctx,
+  call: (...args: A) => Promise<R | Response>,
+): (...args: A) => Promise<R | Response> {
+  return async (...args) => {
     const max = ctx.dailyLimits().ai;
     const seconds = await wait(ctx, "ai:day", { max, windowSeconds: DAY });
     if (seconds > 0) {
       ctx.log("warn", "ai_daily_limit", { max });
       return tooMany(`Daily AI limit reached (${max} calls)`, seconds);
     }
-    return ask(system, user, config, options);
+    return call(...args);
   };
 }
 
-async function writeCoverLetter(deps: Ctx, id: unknown): Promise<Response> {
+async function writeCoverLetter(
+  deps: Ctx,
+  id: unknown,
+  stream: boolean,
+): Promise<Response> {
   if (!Number.isInteger(id)) return json({ error: "Invalid id" }, 400);
   const { data: job, error } = await deps.db
     .from("job_history")
@@ -117,27 +125,107 @@ async function writeCoverLetter(deps: Ctx, id: unknown): Promise<Response> {
   const settings = await loadSettings(deps.db);
   if (settings instanceof Response) return settings;
 
-  const letter = await deps.askGemini(
+  const prompt = [
     `# profile.md\n${settings.profile}\n${COVER_LETTER_NOTE}`,
     `Job description:\n"""\n${job.job_text}\n"""`,
     { responseMimeType: "text/plain" },
-    ai(deps),
-  );
-  if (letter instanceof Response) return letter;
-  if (!letter.trim()) return json({ error: "AI returned an empty letter" }, 502);
+  ] as const;
+  const save = async (letter: string) => {
+    const { error: saveError } = await deps.db
+      .from("job_history")
+      .update({ cover_letter: letter })
+      .eq("id", id);
+    if (saveError) {
+      deps.log("error", "cover_letter_save_failed", {
+        id,
+        error: errorText(saveError),
+      });
+    }
+  };
 
-  const { error: saveError } = await deps.db
-    .from("job_history")
-    .update({ cover_letter: letter.trim() })
-    .eq("id", id);
-  if (saveError) {
-    deps.log("error", "cover_letter_save_failed", {
-      id,
-      error: errorText(saveError),
-    });
+  if (stream) {
+    const started = await deps.streamGemini(...prompt, ai(deps));
+    if (started instanceof Response) return started;
+    return streamLetter(deps, started, save);
   }
 
+  const letter = await deps.askGemini(...prompt, ai(deps));
+  if (letter instanceof Response) return letter;
+  if (!letter.trim()) return json({ error: "AI returned an empty letter" }, 502);
+  await save(letter.trim());
   return json({ coverLetter: letter.trim() });
+}
+
+/**
+ * The letter as it is written, one JSON object per line (NDJSON):
+ * {"text": "..."} pieces, then {"done": true}, or {"error": "..."} if the
+ * model stops part-way. Saved only when complete; a reader that stops
+ * reading (the app's Stop button) cancels the model call, nothing is saved.
+ */
+function streamLetter(
+  deps: Ctx,
+  started: TextStream,
+  save: (letter: string) => Promise<void>,
+): Response {
+  const encoder = new TextEncoder();
+  const line = (value: unknown) => encoder.encode(JSON.stringify(value) + "\n");
+  const pieces = started.rest[Symbol.asyncIterator]();
+  const begun = Date.now();
+  let text = "";
+  let sentFirst = false;
+
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        if (!sentFirst) {
+          sentFirst = true;
+          if (started.first) {
+            text += started.first;
+            controller.enqueue(line({ text: started.first }));
+            return;
+          }
+        }
+        const next = await pieces.next();
+        if (!next.done) {
+          text += next.value;
+          controller.enqueue(line({ text: next.value }));
+          return;
+        }
+        const letter = text.trim();
+        if (!letter) {
+          controller.enqueue(line({ error: "AI returned an empty letter" }));
+        } else {
+          await save(letter);
+          controller.enqueue(line({ done: true }));
+        }
+        deps.log("info", "cover_letter_streamed", {
+          chars: letter.length,
+          ms: Date.now() - begun,
+        });
+        controller.close();
+      } catch (e) {
+        deps.log("warn", "cover_letter_stream_failed", {
+          chars: text.length,
+          error: errorText(e),
+        });
+        controller.enqueue(
+          line({ error: "The AI stopped part-way. Please try again." }),
+        );
+        controller.close();
+      }
+    },
+    cancel() {
+      started.cancel();
+      deps.log("info", "cover_letter_stream_cancelled", { chars: text.length });
+    },
+  });
+  return new Response(body, {
+    headers: {
+      ...cors,
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache",
+    },
+  });
 }
 
 // Finds open job ads with JSearch, then lets Gemini pick the best for me.
@@ -340,6 +428,7 @@ async function deleteJob(deps: Ctx, body: Body): Promise<Response> {
 //                      A job already in the history (same text, or same title + company)
 //                      returns the saved entry instead, with alreadySaved: true.
 //   POST { coverLetterFor: id } → a short cover letter for that saved job (also saved).
+//                      With stream: true, the letter comes as it is written (NDJSON).
 //   POST { findJobs: "where" } → up to 10 open job ads (JSearch), best matches first (not saved).
 //   GET              → the 50 most recent history entries.
 //   PATCH { id, status } → update the application status of one entry.
@@ -361,7 +450,8 @@ export async function handle(deps: Deps, req: Request): Promise<Response> {
   const started = Date.now();
   const log = jsonLog({ requestId: crypto.randomUUID() }, deps.writeLog);
   const ctx: Ctx = { ...deps, log, info: { route: req.method.toLowerCase() } };
-  ctx.askGemini = cappedAi(ctx);
+  ctx.askGemini = cappedAi(ctx, ctx.askGemini);
+  ctx.streamGemini = cappedAi(ctx, ctx.streamGemini);
   // A page from another site is refused before anything else, so it cannot
   // use up the passphrase tries either. (Not a lock: only browsers send Origin.)
   const blocked = origin !== null && allowed === null;
@@ -426,7 +516,7 @@ async function route(ctx: Ctx, req: Request): Promise<Response> {
   }
   if (body.coverLetterFor !== undefined) {
     ctx.info.route = "cover_letter";
-    return writeCoverLetter(ctx, body.coverLetterFor);
+    return writeCoverLetter(ctx, body.coverLetterFor, body.stream === true);
   }
   if (body.findJobs !== undefined) {
     ctx.info.route = "find_jobs";
