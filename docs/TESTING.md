@@ -10,7 +10,7 @@ Every pull request runs the checks below on GitHub Actions. A push to `main` run
 | **Widget** | Paste a job → score, verdict and skill groups; demo mode vs owner login; history filters, status changes and delete; long skill names wrap on a phone | `test/ui/`, `test/history/`, `test/owner/` |
 | **Edge Function** (Deno) | Every route of the server (evaluate, cover letter, find jobs, history, status, delete) with fake Gemini, JSearch and database: bad input is refused before any AI call, a saved job is never sent to the AI twice. Model fallback, hedged requests and timeouts with short real delays. Passphrase check: missing, empty, almost-right or too-short secret. Rate limits: blocked after 10 wrong passphrases, daily AI and search caps, requests still served if the counter is down. CORS: only listed sites, refused before the passphrase is checked. The AI's answer is validated (one retry on another model), bodies over 64 KB get 413. Logs: one JSON line per request (route, status, time, model), and no line ever holds the job text, the CV or the passphrase | `supabase/functions/analyze-job/*_test.ts` |
 | **Database** (Postgres 17 in CI) | The migrations apply on an empty database and again without error; `take_token` takes, refuses and resets tokens as it should; the browser roles cannot call it or read any table | `supabase/tests/rate_limits_test.sql` |
-| **Integration** | The compiled web app in headless Chrome: a wrong passphrase is refused, owner login, paste a job → the request carries the passphrase header, the screen shows score, verdict, CV tip and the saved job in the history. The fake answer sits exactly on the APPLY threshold, so a change to the rules breaks it | `integration_test/` |
+| **Integration** | The compiled app in headless Chrome (every push) and on an Android 14 emulator (main and nightly): a wrong passphrase is refused, owner login, paste a job → the request carries the passphrase header, the screen shows score, verdict, CV tip and the saved job in the history. The fake answer sits exactly on the APPLY threshold, so a change to the rules breaks it | `integration_test/` |
 | **Golden** | Pixel comparison of the result screen and the home page at phone size, with real fonts | `test/golden/` |
 
 ## Gates in CI
@@ -27,4 +27,5 @@ flutter test --exclude-tags golden          # unit and widget tests (goldens are
 deno test supabase/functions                # Edge Function
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/main_flow_test.dart -d chrome   # integration (needs chromedriver)
+flutter test integration_test/main_flow_test.dart -d emulator-5554   # same test on Android
 ```

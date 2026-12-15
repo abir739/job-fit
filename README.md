@@ -55,7 +55,7 @@ Every pull request runs these on GitHub Actions; a push to `main` runs them agai
 
 - **Unit and widget tests:** the score rules at every boundary, strict parsing of the AI answer, every screen's main flow.
 - **Edge Function tests (Deno):** every server route, with fake Gemini, job API and database, including model fallback and hedged requests.
-- **Integration test:** the compiled app in headless Chrome, from owner login to score and verdict.
+- **Integration test:** the compiled app from owner login to score and verdict, in headless Chrome on every push and on an Android emulator on main and nightly.
 - **Golden tests:** pixel comparison of two screens, on Linux CI.
 - **Gates:** format, analyze, lint, 85 % Dart coverage, 95 % Edge Function coverage.
 
@@ -69,7 +69,7 @@ Details and commands: [docs/TESTING.md](docs/TESTING.md).
 | Backend | Supabase Edge Function (Deno, TypeScript), Postgres with Row Level Security |
 | AI | Google Gemini, structured JSON output, behind a provider interface |
 | Job search | JSearch API (RapidAPI), ranked by Gemini |
-| Tests | `flutter_test`, `integration_test` (headless Chrome), golden tests, Deno test, `MockClient` and fakes for every external service |
+| Tests | `flutter_test`, `integration_test` (headless Chrome, Android emulator), golden tests, Deno test, `MockClient` and fakes for every external service |
 | Monitoring | Sentry (web and Android), source maps and debug symbols uploaded by CI |
 | CI/CD | GitHub Actions: format, analyze, lint, tests, coverage gates, build, deploy to GitHub Pages |
 
@@ -90,7 +90,7 @@ supabase/
   migrations/              tables, permissions, rate limits (supabase db push)
   tests/                   SQL checks run by CI on a real Postgres
 test/             unit, widget and golden tests
-integration_test/ end-to-end test in a real browser
+integration_test/ end-to-end test (Chrome and Android)
 tool/             coverage gate used by CI
 ```
 
