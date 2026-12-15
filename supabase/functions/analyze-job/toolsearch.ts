@@ -9,7 +9,12 @@
 // Any failure returns null, and Find jobs uses its fixed searches instead.
 
 import type { AskOptions, AskTurn, Content, Part } from "./gemini.ts";
-import { COUNTRY_CODES, type FoundJob, type SearchJobs } from "./jsearch.ts";
+import {
+  COUNTRY_CODES,
+  type FoundJob,
+  type SearchJobs,
+  takeTurns,
+} from "./jsearch.ts";
 import type { Log } from "./log.ts";
 
 export const MAX_ROUNDS = 2;
@@ -108,7 +113,7 @@ export async function chooseAndSearch(
         : "No place given: look in Tunisia and for remote roles.",
     }],
   }];
-  const found: FoundJob[] = [];
+  const found: FoundJob[][] = []; // one list per search
   const searches: string[] = [];
   let model: string | undefined;
   let refused = 0;
@@ -148,16 +153,16 @@ export async function chooseAndSearch(
     rounds: contents.filter((c) => c.role === "model").length,
     searches: searches.length,
     refused,
-    jobs: found.length,
+    jobs: found.flat().length,
   });
-  return searches.length > 0 ? { found, searches } : null;
+  return searches.length > 0 ? { found: takeTurns(found), searches } : null;
 }
 
 async function runCall(
   deps: ToolSearchDeps,
   name: string,
   rawArgs: unknown,
-  found: FoundJob[],
+  found: FoundJob[][],
   searches: string[],
 ): Promise<Record<string, unknown>> {
   if (name !== "search_jobs") return { error: `Unknown tool: ${name}` };
@@ -176,7 +181,7 @@ async function runCall(
   searches.push(searchLabel(args));
   try {
     const jobs = await deps.searchJobs(query, args.country, deps.log);
-    found.push(...jobs);
+    found.push(jobs);
     // Short results only: enough to decide on more searches.
     return {
       count: jobs.length,

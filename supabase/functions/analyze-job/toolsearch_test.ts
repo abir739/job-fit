@@ -134,6 +134,30 @@ Deno.test("the model's searches are run; ranking picks from them; searches shown
   );
 });
 
+Deno.test("4 full searches: the last one still reaches the ranking (cap of 30)", async () => {
+  const turns = fakeTurns([
+    ["qa", "ae", "nl", "de"].map((country) =>
+      search({ query: "Flutter developer", country })
+    ),
+    [{ text: "done" }],
+  ]);
+  const jobs = fakeSearch((_query, country) =>
+    Array.from({ length: 10 }, (_, i) => job(`${country} job ${i}`, "Co"))
+  );
+  const ranking = rankFirst();
+  await find({
+    askTurn: turns.askTurn,
+    searchJobs: jobs.searchJobs,
+    askGemini: ranking.askGemini,
+  });
+
+  const sent = ranking.calls[0].user;
+  assert(sent.includes("#3 de job 0 | Co"));
+  assert(sent.includes("#27 de job 6 | Co"));
+  assert(sent.includes("#29 ae job 7 | Co"));
+  assert(!sent.includes("qa job 8"));
+});
+
 Deno.test("second turn: the model's own turn is sent back (thought signature) and the model is pinned", async () => {
   const turns = fakeTurns([
     [search({ query: "Flutter developer" }, "secret-signature")],

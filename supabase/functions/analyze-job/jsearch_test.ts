@@ -1,5 +1,11 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { jobList, jsearchClient, toFoundJob, uniqueJobs } from "./jsearch.ts";
+import {
+  jobList,
+  jsearchClient,
+  takeTurns,
+  toFoundJob,
+  uniqueJobs,
+} from "./jsearch.ts";
 import { job } from "./test_helpers.ts";
 
 const ad = {
@@ -64,6 +70,17 @@ Deno.test("same title + company twice (any case) → kept once; at most 30", () 
   assertEquals(uniqueJobs(jobs).map((j) => j.company), ["Acme", "Other"]);
   const many = Array.from({ length: 40 }, (_, i) => job(`Job ${i}`, "Acme"));
   assertEquals(uniqueJobs(many).length, 30);
+});
+
+Deno.test("takeTurns: 1st of each search, then 2nd of each…; uneven lists", () => {
+  const a = [job("A1", "x"), job("A2", "x"), job("A3", "x")];
+  const b = [job("B1", "x")];
+  const c = [job("C1", "x"), job("C2", "x")];
+  assertEquals(
+    takeTurns([a, [], b, c]).map((j) => j.title),
+    ["A1", "B1", "C1", "A2", "C2", "A3"],
+  );
+  assertEquals(takeTurns([]), []);
 });
 
 // The client sets a 30 s AbortSignal.timeout() on each request, which
